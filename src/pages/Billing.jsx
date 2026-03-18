@@ -1,6 +1,77 @@
 import { useState, useEffect, useRef } from 'react';
 import { db } from '../services/db';
 
+// ─── Constants ────────────────────────────────────────────────────────────────
+const tamilToEnglishMap = {
+  'வெள்ளை உளுந்து': 'White Gram',
+  'சர்க்கரை': 'Sugar',
+  'அரிசி': 'Rice',
+  'பருப்பு': 'Dal',
+  'உப்பு': 'Salt',
+  'மிளகாய்': 'Chili',
+  'மஞ்சள்': 'Turmeric',
+  'கடுகு': 'Mustard',
+  'சீரகம்': 'Cumin',
+  'மிளகு': 'Pepper',
+  'வெந்தயம்': 'Fenugreek',
+  'சோம்பு': 'Fennel',
+  'ஏலக்காய்': 'Cardamom',
+  'கிராம்பு': 'Clove',
+  'பட்டை': 'Cinnamon',
+  'பாசிப்பருப்பு': 'Moong Dal',
+  'கடலைப்பருப்பு': 'Chana Dal',
+  'துவரம்பருப்பு': 'Toor Dal',
+  'உளுத்தம் பருப்பு': 'Urad Dal',
+  'புளி': 'Tamarind',
+  'தேங்காய்': 'Coconut',
+  'வெங்காயம்': 'Onion',
+  'தக்காளி': 'Tomato',
+  'பூண்டு': 'Garlic',
+  'இஞ்சி': 'Ginger',
+  'பாலீஷ் அரிசி': 'Polished Rice',
+  'பொன்னி அரிசி': 'Ponni Rice',
+  'சீரக சம்பா': 'Seeraga Samba',
+  'நல்லெண்ணெய்': 'Sesame Oil',
+  'தேங்காய் எண்ணெய்': 'Coconut Oil',
+  'கடலை எண்ணெய்': 'Groundnut Oil',
+  'நெய்': 'Ghee',
+  'பால்': 'Milk',
+  'தயிர்': 'Curd',
+  'வெண்ணெய்': 'Butter',
+  'பன்னீர்': 'Paneer',
+  'முட்டை': 'Egg',
+  'ஆட்டா': 'Atta',
+  'மைதா': 'Maida',
+  'ரவை': 'Rava',
+  'சேமியா': 'Vermicelli',
+  'அவலோ': 'Poha',
+  'பேரீச்சம்பழம்': 'Dates',
+  'முந்திரி': 'Cashew',
+  'திராட்சை': 'Raisins',
+  'பாதாம்': 'Almond',
+};
+
+// Simple Thanglish to Tamil mapping for search
+const thanglishMap = {
+  'vella': 'வெள்ளை',
+  'olunthu': 'உளுந்து',
+  'arisi': 'அரிசி',
+  'paruppu': 'பருப்பு',
+  'uppu': 'உப்பு',
+  'milagai': 'மிளகாய்',
+  'thool': 'தூள்',
+  'manjal': 'மஞ்சள்',
+  'kadugu': 'கடுகு',
+  'seeragam': 'சீரகம்',
+  'milagu': 'மிளகு',
+  'thakkali': 'தக்காளி',
+  'vengayam': 'வெங்காயம்',
+  'poondu': 'பூண்டு',
+  'inchi': 'இஞ்சி',
+  'paal': 'பால்',
+  'nei': 'நெய்',
+};
+
 // ─── Parser ───────────────────────────────────────────────────────────────────
 function parseInput(text) {
   const tamilNumbers = {
@@ -27,7 +98,10 @@ function parseInput(text) {
     'packet': 'pkt', 'pack': 'pkt', 'pkt': 'pkt',
   };
 
-  let quantity = null;  // null means "not specified"
+  // Phonetic suffixes to ignore (common voice input artifacts when used as stand-alone words)
+  const phoneticSuffixes = ['ச்', 'க்', 'ப்', 'த்', 'இச்', 'இச்ச்', 'ஆ', 'ஏ', 'ich', 'ichi', 's', 'z'];
+
+  let quantity = null;
   let unit = 'kg';
   let normalizedText = text
     .toLowerCase()
@@ -66,7 +140,7 @@ function parseInput(text) {
     }
   }
 
-  // 2. Extract Unit (word-by-word so we don't mangle product names)
+  // 2. Extract Unit and Clean noise
   const words = normalizedText.split(/\s+/);
   const cleanedWords = [];
   let unitFound = false;
@@ -75,12 +149,15 @@ function parseInput(text) {
     if (!unitFound && unitMap[word]) {
       unit = unitMap[word];
       unitFound = true;
+    } else if (phoneticSuffixes.includes(word)) {
+      // Ignore phonetic fillers as stand-alone words (like 'ச்' at the end of a phrase)
+      continue;
     } else {
+      // Keep the full word without shortening it
       cleanedWords.push(word);
     }
   }
 
-  // If quantity was never found, default based on unit
   if (quantity === null) {
     quantity = 1;
   }
@@ -144,6 +221,17 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
     }
   }, [voiceLang]);
 
+  // Helper to normalize and translate a query (Thanglish -> Tamil)
+  const normalizeQuery = (text) => {
+    let q = text.toLowerCase().trim();
+    for (const [eng, tam] of Object.entries(thanglishMap)) {
+      if (q.includes(eng)) {
+        q = q.replace(eng, tam);
+      }
+    }
+    return q;
+  };
+
   const loadProducts = async () => {
     const data = await db.getProducts();
     const sorted = data.sort((a, b) => b.name.length - a.name.length);
@@ -161,14 +249,24 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
       setShowSuggestions(false);
       return;
     }
-    const q = val.toLowerCase();
+
+    // Try to parse quantity/unit from the search string to update UI
+    const { quantity, unit, product: searchName } = parseInput(val);
+    if (quantity !== null && quantity !== 1) {
+      setManualQty(quantity);
+    }
+
+    const q = normalizeQuery(searchName || val);
+    const rawQ = val.toLowerCase();
+
     const suggestions = masterProducts.filter(p =>
-      p.name.toLowerCase().includes(q) || (p.barcode && p.barcode.includes(q))
+      p.name.toLowerCase().includes(rawQ) || 
+      p.name.toLowerCase().includes(q) ||
+      (p.barcode && p.barcode.includes(rawQ))
     ).slice(0, 8);
     setSearchSuggestions(suggestions);
     setShowSuggestions(true);
   };
-
   const selectSuggestion = (product) => {
     addItemToInvoice(product, parseFloat(manualQty) || 1);
     setSearchQuery('');
@@ -185,13 +283,15 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
     let finalQty = quantity;
     if (unit === 'g' || unit === 'ml') finalQty = quantity / 1000;
 
-    const query = searchName.toLowerCase().trim();
-    if (!query) return;
-
+    const baseQuery = (searchName || text).toLowerCase().trim();
+    if (!baseQuery) return;
+    
+    const query = normalizeQuery(baseQuery);
     const products = masterProductsRef.current;
+    
     const matched = products.find(p => {
       const n = p.name.toLowerCase().trim();
-      return n === query || n.includes(query) || query.includes(n);
+      return n === query || n.includes(query) || query.includes(n) || (p.barcode && p.barcode === baseQuery);
     });
 
     if (matched) {
@@ -307,7 +407,7 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
   };
 
   return (
-    <div style={{ padding: '2rem', position: 'relative' }}>
+    <div style={{ padding: '2rem' }}>
       {/* Header */}
       <header className="no-print" style={{ marginBottom: '2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
@@ -317,217 +417,251 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
         <button onClick={handleCheckout} className="btn-primary">Checkout &amp; Print</button>
       </header>
 
-      {/* ── Voice Input ────────────────────────────────────────────────── */}
-      <div className="card no-print" style={{ marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', background: isListening ? 'rgba(99,102,241,0.1)' : 'var(--bg-secondary)', border: isListening ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)' }}>
-        {/* Language Toggle */}
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
-          <button
-            onClick={() => setVoiceLang('ta-IN')}
-            className={voiceLang === 'ta-IN' ? 'btn-primary' : 'btn-secondary'}
-            style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem' }}
-          >
-            தமிழ்
-          </button>
-          <button
-            onClick={() => setVoiceLang('en-IN')}
-            className={voiceLang === 'en-IN' ? 'btn-primary' : 'btn-secondary'}
-            style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem' }}
-          >
-            English
-          </button>
-        </div>
-        <button
-          onClick={toggleListen}
-          className={isListening ? 'btn-danger' : 'btn-primary'}
-          style={{ minWidth: '150px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
-        >
-          {isListening ? '🔴 Listening...' : '🎙️ Voice Input'}
-        </button>
-        <div style={{ flex: 1, color: 'var(--text-secondary)', fontStyle: 'italic', minWidth: '200px' }}>
-          {transcript
-            ? `"${transcript}"`
-            : voiceLang === 'ta-IN'
-              ? "சொல்லுங்கள்: '1 கிலோ வெள்ளை உளுந்து'"
-              : "Say: '2 kg rice' or '500 grams sugar'"
-          }
-        </div>
-      </div>
-
-      {/* ── Typing Search ──────────────────────────────────────────────── */}
-      <div className="card no-print" style={{ marginBottom: '1.5rem' }}>
-        <h3 style={{ marginTop: 0, marginBottom: '1rem', color: 'var(--text-primary)', fontSize: '1.1rem' }}>Manual / Typing Entry</h3>
-        <form onSubmit={handleManualAdd} style={{ display: 'flex', gap: '1rem', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-          <div style={{ flex: 2, minWidth: '200px', position: 'relative' }}>
-            <label>Product Name / Barcode / Type to Search</label>
-            <input
-              ref={searchRef}
-              className="input"
-              value={searchQuery}
-              onChange={handleSearchChange}
-              onFocus={() => searchQuery && setShowSuggestions(true)}
-              onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
-              placeholder="Type product name or scan barcode..."
-              autoComplete="off"
-            />
-            {/* Live suggestions dropdown */}
-            {showSuggestions && searchSuggestions.length > 0 && (
-              <div style={{
-                position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 100,
-                background: 'var(--bg-secondary)', border: '1px solid var(--border-color)',
-                borderRadius: '8px', marginTop: '4px', boxShadow: '0 8px 32px rgba(0,0,0,0.4)',
-                maxHeight: '240px', overflowY: 'auto'
-              }}>
-                {searchSuggestions.map(p => (
-                  <div
-                    key={p.id}
-                    onMouseDown={() => selectSuggestion(p)}
-                    style={{
-                      padding: '0.65rem 1rem', cursor: 'pointer', display: 'flex',
-                      justifyContent: 'space-between', alignItems: 'center',
-                      borderBottom: '1px solid rgba(255,255,255,0.05)',
-                      transition: 'background 0.15s'
-                    }}
-                    onMouseEnter={e => e.currentTarget.style.background = 'rgba(99,102,241,0.15)'}
-                    onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                  >
-                    <span style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{p.name}</span>
-                    <span style={{ color: 'var(--accent-primary)', fontSize: '0.9rem', fontWeight: 600 }}>₹{p.price.toFixed(2)}</span>
-                  </div>
-                ))}
+      <div className="billing-layout">
+        {/* Left Side: Controls */}
+        <div className="billing-sidebar no-print">
+          {/* ── Voice Input ────────────────────────────────────────────────── */}
+          <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '1rem', background: isListening ? 'rgba(99,102,241,0.1)' : 'var(--bg-secondary)', border: isListening ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: '1.1rem' }}>Voice Entry</h3>
+              {/* Language Toggle */}
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button
+                  onClick={() => setVoiceLang('ta-IN')}
+                  className={voiceLang === 'ta-IN' ? 'btn-primary' : 'btn-secondary'}
+                  style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}
+                >
+                  தமிழ்
+                </button>
+                <button
+                  onClick={() => setVoiceLang('en-IN')}
+                  className={voiceLang === 'en-IN' ? 'btn-primary' : 'btn-secondary'}
+                  style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}
+                >
+                  English
+                </button>
               </div>
-            )}
+            </div>
+            
+            <button
+              onClick={toggleListen}
+              className={isListening ? 'btn-danger' : 'btn-primary'}
+              style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
+            >
+              {isListening ? '🔴 Stop Listening' : '🎙️ Start Voice Input'}
+            </button>
+            <div style={{ color: 'var(--text-secondary)', fontStyle: 'italic', fontSize: '0.9rem' }}>
+              {transcript
+                ? `"${transcript}"`
+                : voiceLang === 'ta-IN'
+                  ? "எ.கா: '1 கிலோ வெள்ளை உளுந்து'"
+                  : "e.g. '2 kg rice' or '500g sugar'"
+              }
+            </div>
           </div>
-          <div style={{ flex: '0 0 100px' }}>
-            <label>Qty</label>
-            <input
-              className="input"
-              type="number"
-              step="0.001"
-              min="0.001"
-              value={manualQty}
-              onChange={e => setManualQty(e.target.value)}
-            />
-          </div>
-          <button type="submit" className="btn-success" style={{ height: '45px', flex: '0 0 auto' }}>Add ➕</button>
-        </form>
-      </div>
 
-      {/* ── Invoice Table ─────────────────────────────────────────────── */}
-      <div className="card invoice-card" style={{ padding: '2rem', background: '#fff', color: '#000' }}>
-        <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-          <h1 style={{ margin: 0, fontSize: '1.8rem', fontWeight: 700, color: '#111' }}>ANNAMALAI SUPER MARKET</h1>
-          <p style={{ margin: '0.2rem 0', color: '#555', fontSize: '0.9rem' }}>GSTIN: 33ABCDE1234FXZ5 | Ph: 9876543210</p>
-          <hr style={{ margin: '1rem 0', borderColor: '#eee' }} />
-        </div>
-
-        <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '2rem', color: '#000' }}>
-          <thead>
-            <tr style={{ borderBottom: '2px solid #ddd', textAlign: 'left' }}>
-              <th style={{ padding: '0.75rem 0', width: '35%' }}>Item Name</th>
-              <th style={{ padding: '0.75rem 0', textAlign: 'center', width: '15%' }}>Qty</th>
-              <th style={{ padding: '0.75rem 0', textAlign: 'right' }}>Rate</th>
-              <th style={{ padding: '0.75rem 0', textAlign: 'right', fontSize: '0.82rem' }}>SGST/CGST</th>
-              <th style={{ padding: '0.75rem 0', textAlign: 'right' }}>Amount</th>
-              <th className="no-print" style={{ padding: '0.75rem 0', width: '60px' }}></th>
-            </tr>
-          </thead>
-          <tbody>
-            {invoiceItems.length === 0 ? (
-              <tr>
-                <td colSpan="6" style={{ padding: '2rem', textAlign: 'center', color: '#888' }}>No items in invoice</td>
-              </tr>
-            ) : (
-              invoiceItems.map(item => {
-                const base = item.product.price * item.quantity;
-                const sgst = item.product.sgst || 0;
-                const cgst = item.product.cgst || 0;
-                const total = base + base * ((sgst + cgst) / 100);
-                return (
-                  <tr key={item.id} style={{ borderBottom: '1px solid #eee' }}>
-                    <td style={{ padding: '0.75rem 0', fontWeight: 500 }}>
-                      {item.product.name}
-                    </td>
-                    {/* Inline Qty Edit */}
-                    <td style={{ padding: '0.75rem 0', textAlign: 'center' }}>
-                      {editingQty === item.id ? (
-                        <input
-                          type="number"
-                          step="0.001"
-                          min="0.001"
-                          style={{ width: '70px', border: '1px solid #6366f1', borderRadius: '4px', padding: '0.2rem 0.4rem', textAlign: 'center' }}
-                          value={editingQtyVal}
-                          onChange={e => setEditingQtyVal(e.target.value)}
-                          onBlur={() => commitEditQty(item.id)}
-                          onKeyDown={e => e.key === 'Enter' && commitEditQty(item.id)}
-                          autoFocus
-                        />
-                      ) : (
-                        <span
-                          className="no-print"
-                          onClick={() => startEditQty(item)}
-                          title="Click to edit quantity"
-                          style={{ cursor: 'pointer', padding: '0.2rem 0.5rem', borderRadius: '4px', display: 'inline-block', border: '1px dashed #ccc' }}
-                        >
-                          {item.quantity}
-                        </span>
-                      )}
-                      <span className="print-only">{item.quantity}</span>
-                    </td>
-                    <td style={{ padding: '0.75rem 0', textAlign: 'right' }}>₹{item.product.price.toFixed(2)}</td>
-                    <td style={{ padding: '0.75rem 0', textAlign: 'right', fontSize: '0.8rem', color: '#555' }}>
-                      {sgst > 0 || cgst > 0 ? `${sgst}%/${cgst}%` : '—'}
-                    </td>
-                    <td style={{ padding: '0.75rem 0', textAlign: 'right', fontWeight: 600 }}>₹{total.toFixed(2)}</td>
-                    <td className="no-print" style={{ padding: '0.75rem 0', textAlign: 'center' }}>
-                      <button
-                        onClick={() => removeItem(item.id)}
-                        style={{ background: '#ff4d4f', color: '#fff', border: 'none', borderRadius: '4px', padding: '0.2rem 0.5rem', cursor: 'pointer', fontSize: '0.8rem' }}
-                      >✕</button>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-
-        {/* Totals */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <div style={{ width: '300px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0', borderBottom: '1px solid #eee' }}>
-              <span>Subtotal:</span>
-              <span>₹{invoiceItems.reduce((s, i) => s + i.product.price * i.quantity, 0).toFixed(2)}</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0', borderBottom: '2px solid #ddd' }}>
-              <span>Tax (GST):</span>
-              <span>₹{invoiceItems.reduce((s, i) => s + i.product.price * i.quantity * ((i.product.sgst + i.product.cgst) / 100), 0).toFixed(2)}</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '1rem 0', fontSize: '1.2rem', fontWeight: 700 }}>
-              <span>Grand Total:</span>
-              <span style={{ color: '#10b981' }}>₹{grandTotal.toFixed(2)}</span>
-            </div>
-            <div className="no-print" style={{ background: '#f8f9fa', padding: '1rem', borderRadius: '8px', marginTop: '1rem', border: '1px solid #e9ecef' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                <span style={{ fontWeight: 500, color: '#333' }}>Cash Given:</span>
+          {/* ── Typing Search ──────────────────────────────────────────────── */}
+          <div className="card">
+            <h3 style={{ marginTop: 0, marginBottom: '1rem', color: 'var(--text-primary)', fontSize: '1.1rem' }}>Manual Entry</h3>
+            <form onSubmit={handleManualAdd} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+              <div style={{ position: 'relative' }}>
+                <label>Product Name / Barcode</label>
                 <input
-                  type="number"
-                  style={{ width: '110px', padding: '0.4rem', border: '1px solid #ccc', borderRadius: '4px', textAlign: 'right' }}
-                  value={cashGiven}
-                  onChange={e => setCashGiven(e.target.value)}
-                  placeholder="₹ 0.00"
+                  ref={searchRef}
+                  className="input"
+                  value={searchQuery}
+                  onChange={handleSearchChange}
+                  onFocus={() => searchQuery && setShowSuggestions(true)}
+                  onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
+                  placeholder="Search product or scan..."
+                  autoComplete="off"
                 />
+                {/* Live suggestions dropdown */}
+                {showSuggestions && searchSuggestions.length > 0 && (
+                  <div style={{
+                    position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 100,
+                    background: 'var(--bg-secondary)', border: '1px solid var(--border-color)',
+                    borderRadius: '8px', marginTop: '4px', boxShadow: '0 8px 32px rgba(0,0,0,0.4)',
+                    maxHeight: '240px', overflowY: 'auto'
+                  }}>
+                    {searchSuggestions.map(p => (
+                      <div
+                        key={p.id}
+                        onMouseDown={() => selectSuggestion(p)}
+                        style={{
+                          padding: '0.65rem 1rem', cursor: 'pointer', display: 'flex',
+                          justifyContent: 'space-between', alignItems: 'center',
+                          borderBottom: '1px solid rgba(255,255,255,0.05)',
+                          transition: 'background 0.15s'
+                        }}
+                        onMouseEnter={e => e.currentTarget.style.background = 'rgba(99,102,241,0.15)'}
+                        onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                      >
+                        <div style={{ display: 'flex', flexDirection: 'column' }}>
+                          <span style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{p.name}</span>
+                          {tamilToEnglishMap[p.name] && <span style={{ color: 'var(--text-tertiary)', fontSize: '0.75rem' }}>({tamilToEnglishMap[p.name]})</span>}
+                        </div>
+                        <span style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>₹{p.price.toFixed(2)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, color: balance >= 0 ? '#10b981' : '#ef4444' }}>
-                <span>Balance:</span>
-                <span>₹{balance.toFixed(2)}</span>
+              <div style={{ display: 'flex', gap: '1rem' }}>
+                <div style={{ flex: 1 }}>
+                  <label>Quantity</label>
+                  <input
+                    className="input"
+                    type="number"
+                    step="0.001"
+                    min="0.001"
+                    value={manualQty}
+                    onChange={e => setManualQty(e.target.value)}
+                  />
+                </div>
+                <button type="submit" className="btn-success" style={{ alignSelf: 'flex-end', height: '42px' }}>Add Item ➕</button>
               </div>
+            </form>
+          </div>
+
+          {/* ── Totals Quick View ── */}
+          <div className="card" style={{ marginTop: 'auto', border: '1px solid var(--accent-primary)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
+              <span style={{ color: 'var(--text-secondary)' }}>Items:</span>
+              <span style={{ fontWeight: 600 }}>{invoiceItems.length}</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1.25rem', fontWeight: 700 }}>
+              <span style={{ color: 'var(--text-primary)' }}>Total:</span>
+              <span style={{ color: 'var(--success)' }}>₹{grandTotal.toFixed(2)}</span>
             </div>
           </div>
         </div>
 
-        <div style={{ textAlign: 'center', marginTop: '3rem', color: '#666', fontSize: '0.9rem' }}>
-          <p>Thank you for shopping with us!</p>
-          <p>Visit Again 🙏</p>
+        {/* Right Side: Invoice View */}
+        <div className="billing-main">
+          {/* ── Invoice Table ─────────────────────────────────────────────── */}
+          <div className="card invoice-card" style={{ padding: '2rem', background: '#fff', color: '#000', minHeight: '100%' }}>
+            <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
+              <h1 style={{ margin: 0, fontSize: '1.8rem', fontWeight: 700, color: '#111' }}>ANNAMALAI SUPER MARKET</h1>
+              <p style={{ margin: '0.2rem 0', color: '#555', fontSize: '0.9rem' }}>GSTIN: 33ABCDE1234FXZ5 | Ph: 9876543210</p>
+              <hr style={{ margin: '1rem 0', borderColor: '#eee' }} />
+            </div>
+
+            <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '2rem', color: '#000' }}>
+              <thead>
+                <tr style={{ borderBottom: '2px solid #ddd', textAlign: 'left' }}>
+                  <th style={{ padding: '0.75rem 0', width: '35%' }}>Item Name</th>
+                  <th style={{ padding: '0.75rem 0', textAlign: 'center', width: '15%' }}>Qty</th>
+                  <th style={{ padding: '0.75rem 0', textAlign: 'right' }}>Rate</th>
+                  <th style={{ padding: '0.75rem 0', textAlign: 'right', fontSize: '0.82rem' }}>SGST/CGST</th>
+                  <th style={{ padding: '0.75rem 0', textAlign: 'right' }}>Amount</th>
+                  <th className="no-print" style={{ padding: '0.75rem 0', width: '60px' }}></th>
+                </tr>
+              </thead>
+              <tbody>
+                {invoiceItems.length === 0 ? (
+                  <tr>
+                    <td colSpan="6" style={{ padding: '2rem', textAlign: 'center', color: '#888' }}>No items in invoice</td>
+                  </tr>
+                ) : (
+                  invoiceItems.map(item => {
+                    const base = item.product.price * item.quantity;
+                    const sgst = item.product.sgst || 0;
+                    const cgst = item.product.cgst || 0;
+                    const total = base + base * ((sgst + cgst) / 100);
+                    return (
+                      <tr key={item.id} style={{ borderBottom: '1px solid #eee' }}>
+                        <td style={{ padding: '0.75rem 0', fontWeight: 500 }}>
+                          {item.product.name}
+                          {tamilToEnglishMap[item.product.name] && (
+                            <span style={{ fontSize: '0.85rem', color: '#666', marginLeft: '0.5rem', fontWeight: 400 }}>
+                              ({tamilToEnglishMap[item.product.name]})
+                            </span>
+                          )}
+                        </td>
+                        {/* Inline Qty Edit */}
+                        <td style={{ padding: '0.75rem 0', textAlign: 'center' }}>
+                          {editingQty === item.id ? (
+                            <input
+                              type="number"
+                              step="0.001"
+                              min="0.001"
+                              style={{ width: '70px', border: '1px solid #6366f1', borderRadius: '4px', padding: '0.2rem 0.4rem', textAlign: 'center' }}
+                              value={editingQtyVal}
+                              onChange={e => setEditingQtyVal(e.target.value)}
+                              onBlur={() => commitEditQty(item.id)}
+                              onKeyDown={e => e.key === 'Enter' && commitEditQty(item.id)}
+                              autoFocus
+                            />
+                          ) : (
+                            <span
+                              className="no-print"
+                              onClick={() => startEditQty(item)}
+                              title="Click to edit quantity"
+                              style={{ cursor: 'pointer', padding: '0.2rem 0.5rem', borderRadius: '4px', display: 'inline-block', border: '1px dashed #ccc' }}
+                            >
+                              {item.quantity}
+                            </span>
+                          )}
+                          <span className="print-only">{item.quantity}</span>
+                        </td>
+                        <td style={{ padding: '0.75rem 0', textAlign: 'right' }}>₹{item.product.price.toFixed(2)}</td>
+                        <td style={{ padding: '0.75rem 0', textAlign: 'right', fontSize: '0.8rem', color: '#555' }}>
+                          {sgst > 0 || cgst > 0 ? `${sgst}%/${cgst}%` : '—'}
+                        </td>
+                        <td style={{ padding: '0.75rem 0', textAlign: 'right', fontWeight: 600 }}>₹{total.toFixed(2)}</td>
+                        <td className="no-print" style={{ padding: '0.75rem 0', textAlign: 'center' }}>
+                          <button
+                            onClick={() => removeItem(item.id)}
+                            style={{ background: '#ff4d4f', color: '#fff', border: 'none', borderRadius: '4px', padding: '0.2rem 0.5rem', cursor: 'pointer', fontSize: '0.8rem' }}
+                          >✕</button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+
+            {/* Totals */}
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <div style={{ width: '300px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0', borderBottom: '1px solid #eee' }}>
+                  <span>Subtotal:</span>
+                  <span>₹{invoiceItems.reduce((s, i) => s + i.product.price * i.quantity, 0).toFixed(2)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0', borderBottom: '2px solid #ddd' }}>
+                  <span>Tax (GST):</span>
+                  <span>₹{invoiceItems.reduce((s, i) => s + i.product.price * i.quantity * ((i.product.sgst + i.product.cgst) / 100), 0).toFixed(2)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '1rem 0', fontSize: '1.2rem', fontWeight: 700 }}>
+                  <span>Grand Total:</span>
+                  <span style={{ color: '#10b981' }}>₹{grandTotal.toFixed(2)}</span>
+                </div>
+                <div className="no-print" style={{ background: '#f8f9fa', padding: '1rem', borderRadius: '8px', marginTop: '1rem', border: '1px solid #e9ecef' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+                    <span style={{ fontWeight: 500, color: '#333' }}>Cash Given:</span>
+                    <input
+                      type="number"
+                      style={{ width: '110px', padding: '0.4rem', border: '1px solid #ccc', borderRadius: '4px', textAlign: 'right' }}
+                      value={cashGiven}
+                      onChange={e => setCashGiven(e.target.value)}
+                      placeholder="₹ 0.00"
+                    />
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, color: balance >= 0 ? '#10b981' : '#ef4444' }}>
+                    <span>Balance:</span>
+                    <span>₹{balance.toFixed(2)}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div style={{ textAlign: 'center', marginTop: '3rem', color: '#666', fontSize: '0.9rem' }}>
+              <p>Thank you for shopping with us!</p>
+              <p>Visit Again 🙏</p>
+            </div>
+          </div>
         </div>
       </div>
 

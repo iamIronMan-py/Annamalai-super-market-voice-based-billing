@@ -202,3 +202,36 @@ label {
     margin: 1cm;
   }
 }
+
+/* Billing Layout */
+.billing-layout {
+  display: grid;
+  grid-template-columns: 450px 1fr;
+  gap: 2rem;
+  height: calc(100vh - 160px);
+  overflow: hidden;
+}
+
+.billing-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  overflow-y: auto;
+  padding-bottom: 2rem;
+}
+
+.billing-main {
+  overflow-y: auto;
+  padding-bottom: 2rem;
+}
+
+@media (max-width: 1100px) {
+  .billing-layout {
+    grid-template-columns: 1fr;
+    height: auto;
+    overflow: visible;
+  }
+  .billing-sidebar, .billing-main {
+    overflow: visible;
+  }
+}
