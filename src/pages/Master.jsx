@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { db } from '../services/db';
 
 const emptyForm = { name: '', price: '', barcode: '', sgst: '', cgst: '' };
@@ -8,6 +8,49 @@ export default function Master() {
   const [formData, setFormData] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null); // null = adding new, id = editing
   const [searchFilter, setSearchFilter] = useState('');
+  const [isListening, setIsListening] = useState(false);
+  const [listeningTarget, setListeningTarget] = useState(null); // 'search' or 'name'
+  const recognitionRef = useRef(null);
+
+  useEffect(() => {
+    if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const recognition = new SR();
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.lang = 'ta-IN';
+
+      recognition.onstart = () => setIsListening(true);
+      recognition.onend = () => {
+        setIsListening(false);
+        setListeningTarget(null);
+      };
+      recognition.onerror = () => {
+        setIsListening(false);
+        setListeningTarget(null);
+      };
+
+      recognition.onresult = (event) => {
+        const transcript = event.results[0][0].transcript;
+        if (listeningTarget === 'search') {
+          setSearchFilter(transcript);
+        } else if (listeningTarget === 'name') {
+          setFormData(prev => ({ ...prev, name: transcript }));
+        }
+      };
+
+      recognitionRef.current = recognition;
+    }
+  }, [listeningTarget]);
+
+  const toggleVoice = (target) => {
+    if (isListening) {
+      recognitionRef.current?.stop();
+    } else {
+      setListeningTarget(target);
+      recognitionRef.current?.start();
+    }
+  };
 
   useEffect(() => { loadProducts(); }, []);
 
@@ -99,14 +142,35 @@ export default function Master() {
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div>
               <label>Product Name (English / தமிழ்)</label>
-              <input
-                className="input"
-                name="name"
-                value={formData.name}
-                onChange={handleChange}
-                placeholder="e.g. White Gram 1kg"
-                required
-              />
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                <input
+                  className="input"
+                  name="name"
+                  value={formData.name}
+                  onChange={handleChange}
+                  placeholder="e.g. White Gram 1kg"
+                  required
+                  style={{ flex: 1 }}
+                />
+                <button
+                  type="button"
+                  onClick={() => toggleVoice('name')}
+                  style={{
+                    padding: '0.6rem',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border-color)',
+                    background: listeningTarget === 'name' ? 'var(--accent-red)' : 'var(--bg-secondary)',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    transition: 'all 0.2s'
+                  }}
+                  title="Voice Input"
+                >
+                  {listeningTarget === 'name' ? '🛑' : '🎤'}
+                </button>
+              </div>
             </div>
             <div>
               <label>Price (₹)</label>
@@ -174,13 +238,33 @@ export default function Master() {
         <div className="card" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', maxHeight: 'calc(100vh - 200px)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexShrink: 0 }}>
             <h3 style={{ margin: 0, color: 'var(--text-primary)' }}>Product List ({products.length})</h3>
-            <input
-              className="input"
-              style={{ width: '200px', margin: 0 }}
-              placeholder="🔍 Search..."
-              value={searchFilter}
-              onChange={e => setSearchFilter(e.target.value)}
-            />
+            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+              <input
+                className="input"
+                style={{ width: '200px', margin: 0 }}
+                placeholder="🔍 Search..."
+                value={searchFilter}
+                onChange={e => setSearchFilter(e.target.value)}
+              />
+              <button
+                type="button"
+                onClick={() => toggleVoice('search')}
+                style={{
+                  padding: '0.5rem',
+                  borderRadius: '6px',
+                  border: '1px solid var(--border-color)',
+                  background: listeningTarget === 'search' ? 'var(--accent-red)' : 'var(--bg-secondary)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  transition: 'all 0.2s'
+                }}
+                title="Voice Search"
+              >
+                {listeningTarget === 'search' ? '🛑' : '🎤'}
+              </button>
+            </div>
           </div>
 
           <div style={{ overflowY: 'auto', flex: 1 }}>

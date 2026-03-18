@@ -23,18 +23,18 @@ export default function History() {
     printWindow.document.write(`
       <html>
         <body style="font-family: sans-serif; padding: 2rem;">
-          <h1>ANNAMALAI SUPER MARKET - DUP. INVOICE</h1>
+          <h1>ANNAMALAI MALIGAI - DUP. INVOICE</h1>
           <p><strong>Invoice ID:</strong> ${invoice.id}</p>
           <p><strong>Date:</strong> ${new Date(invoice.timestamp).toLocaleString()}</p>
           <hr/>
           <table style="width: 100%; text-align: left;">
             <tr><th>Item</th><th>Qty</th><th>Total</th></tr>
             ${invoice.items.map(item => {
-              const base = item.product.price * item.quantity;
-              const taxRate = item.product.sgst + item.product.cgst;
-              const total = base + (base * (taxRate / 100));
-              return "<tr><td>" + item.product.name + "</td><td>" + item.quantity + "</td><td>₹" + total.toFixed(2) + "</td></tr>";
-            }).join('')}
+      const base = item.product.price * item.quantity;
+      const taxRate = item.product.sgst + item.product.cgst;
+      const total = base + (base * (taxRate / 100));
+      return "<tr><td>" + item.product.name + "</td><td>" + item.quantity + "</td><td>₹" + total.toFixed(2) + "</td></tr>";
+    }).join('')}
           </table>
           <hr/>
           <h3>Grand Total: ₹${invoice.grandTotal.toFixed(2)}</h3>

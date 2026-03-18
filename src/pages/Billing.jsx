@@ -73,6 +73,43 @@ const thanglishMap = {
 };
 
 // ─── Parser ───────────────────────────────────────────────────────────────────
+// Helper to split a long voice command into multiple item strings
+function splitMultipleItems(text) {
+  // Common units that act as delimiters
+  const units = ['கிலோ', 'கிராம்', 'லிட்டர்', 'எம்எல்', 'பாக்கெட்', 'பாக்கட்', 'பீஸ்', 'எண்', 'kg', 'kgs', 'gram', 'grams', 'liter', 'liters', 'litre', 'litres', 'ml', 'pcs', 'nos', 'packet', 'pkt', 'piece', 'pieces'];
+
+  // Find all unit occurrences
+  const words = text.toLowerCase().split(/\s+/);
+  const segments = [];
+  let currentSegment = [];
+
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    currentSegment.push(word);
+
+    // Check if word is a unit or contains a unit-suffix (e.g. "100g")
+    const isUnit = units.includes(word) || /^\d+(g|kg|ml|l)$/.test(word);
+
+    if (isUnit) {
+      // Look ahead: if next word is NOT a unit/number, this is likely the end of the item
+      const nextWord = words[i + 1];
+      const isNextNotNoise = nextWord && !units.includes(nextWord) && !/^\d+/.test(nextWord);
+
+      if (isNextNotNoise || i === words.length - 1) {
+        segments.push(currentSegment.join(' '));
+        currentSegment = [];
+      }
+    }
+  }
+
+  // Handle any leftover words if no units were found
+  if (currentSegment.length > 0) {
+    segments.push(currentSegment.join(' '));
+  }
+
+  return segments.length > 0 ? segments : [text];
+}
+
 function parseInput(text) {
   const tamilNumbers = {
     'ஒரு': 1, 'ஒன்னு': 1, 'ரெண்டு': 2, 'இரண்டு': 2,
@@ -89,6 +126,8 @@ function parseInput(text) {
     'கிலோ': 'kg', 'கிலோஸ்': 'kg',
     'கிராம்': 'g', 'கிராம்ஸ்': 'g',
     'லிட்டர்': 'liter', 'எம்எல்': 'ml',
+    'பாக்கெட்': 'pkt', 'பாக்கட்': 'pkt', 'பாக்கெட்ஸ்': 'pkt',
+    'பீஸ்': 'pcs', 'பீஸஸ்': 'pcs', 'எண்': 'pcs',
     // English
     'kg': 'kg', 'kgs': 'kg', 'kilo': 'kg', 'kilogram': 'kg', 'kilograms': 'kg',
     'g': 'g', 'gram': 'g', 'grams': 'g',
@@ -109,57 +148,148 @@ function parseInput(text) {
     .replace(/\s+/g, ' ')
     .trim();
 
-  // 1. Slash fraction: 1/2
-  const slashMatch = normalizedText.match(/(\d+)\/(\d+)/);
-  if (slashMatch) {
-    quantity = parseFloat(slashMatch[1]) / parseFloat(slashMatch[2]);
-    normalizedText = normalizedText.replace(slashMatch[0], '').trim();
-  } else {
-    // 2. Decimal / integer
-    const digitMatch = normalizedText.match(/(\d+(\.\d+)?)/);
-    if (digitMatch) {
-      quantity = parseFloat(digitMatch[1]);
-      normalizedText = normalizedText.replace(digitMatch[0], '').trim();
-    } else {
-      // 3. Tamil word numbers
-      for (const [word, val] of Object.entries(tamilNumbers)) {
-        if (normalizedText.includes(word)) {
-          quantity = val;
-          normalizedText = normalizedText.replace(word, '').trim();
-          break;
+  const packetSizes = ['50', '100', '200', '250', '500', '750'];
+  const isKiloCase = normalizedText.includes('கிலோ') || normalizedText.includes('kg') || normalizedText.includes('kilo');
+
+  // 1. Identify if it's a count-based input (pkt, pcs)
+  const countBasedKeywords = ['பாக்கெட்', 'பாக்கட்', 'பாக்கெட்ஸ்', 'packet', 'pkt', 'pack', 'பீஸ்', 'பீஸஸ்', 'pcs', 'piece', 'pieces', 'nos', 'number', 'எண்'];
+  const isCountBased = countBasedKeywords.some(k => normalizedText.includes(k));
+
+  const words = normalizedText.split(/\s+/);
+  let sizeFound = null;
+
+  // 2. Pre-check for packet sizes (50, 100, 250 etc.)
+  if (!isKiloCase) {
+    for (const word of words) {
+      if (packetSizes.includes(word)) {
+        sizeFound = word;
+        break;
+      }
+    }
+  }
+
+  // 3. Extract Quantity and Unit
+  if (isCountBased) {
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      if (unitMap[w] === 'pkt' || unitMap[w] === 'pcs') {
+        unit = unitMap[w];
+        // Look for a number that is NOT the sizeFound
+        const prev = words[i - 1];
+        const next = words[i + 1];
+        const prevVal = prev && (tamilNumbers[prev] || (/^\d+$/.test(prev) ? parseFloat(prev) : null));
+        const nextVal = next && (tamilNumbers[next] || (/^\d+$/.test(next) ? parseFloat(next) : null));
+
+        if (prevVal && String(prevVal) !== sizeFound) {
+          quantity = prevVal;
+        } else if (nextVal && String(nextVal) !== sizeFound) {
+          quantity = nextVal;
+        } else if (prevVal || nextVal) {
+          // If only the size number is found near "packet", use it as quantity ONLY if no other number exists
+          // But user said 100 means 100g, so quantity should be 1
+          quantity = 1;
         }
       }
-      // 4. Fraction words
+    }
+  }
+
+  // 4. Fallback extraction for normal cases
+  if (quantity === null) {
+    // Check for specific packet weight formats like "100g", "200ml"
+    const packetMatch = normalizedText.match(/(\d+)\s*(g|ml|kg|l)\b/);
+    if (packetMatch) {
+      const val = parseFloat(packetMatch[1]);
+      const u = unitMap[packetMatch[2]] || packetMatch[2];
+
+      if (!isKiloCase && packetSizes.includes(String(val))) {
+        // This is a size, quantity is 1
+        quantity = 1;
+        unit = 'pkt';
+      } else {
+        quantity = val;
+        unit = u;
+      }
+    }
+
+    if (quantity === null) {
+      // Decimal / integer
+      // Search for numbers, excluding the sizeFound if possible
+      for (const word of words) {
+        const val = tamilNumbers[word] || (/^\d+(\.\d+)?/.test(word) ? parseFloat(word) : null);
+        if (val !== null) {
+          if (isKiloCase) {
+            quantity = val;
+            break;
+          } else if (String(val) !== sizeFound) {
+            quantity = val;
+            break;
+          }
+        }
+      }
+
+      // Fraction words
       for (const [word, val] of Object.entries(fractionWords)) {
         if (normalizedText.includes(word)) {
           quantity = (quantity || 1) * val;
-          normalizedText = normalizedText.replace(word, '').trim();
           break;
         }
       }
     }
   }
 
-  // 2. Extract Unit and Clean noise
-  const words = normalizedText.split(/\s+/);
+  // Final fallback
+  if (quantity === null) quantity = 1;
+  if (sizeFound && !isKiloCase) unit = 'pkt';
+
+  // 5. Build Product Name (Clean noise)
   const cleanedWords = [];
-  let unitFound = false;
+  let unitIdentified = false;
+  let quantityIdentified = false;
 
   for (const word of words) {
-    if (!unitFound && unitMap[word]) {
-      unit = unitMap[word];
-      unitFound = true;
-    } else if (phoneticSuffixes.includes(word)) {
-      // Ignore phonetic fillers as stand-alone words (like 'ச்' at the end of a phrase)
-      continue;
-    } else {
-      // Keep the full word without shortening it
-      cleanedWords.push(word);
-    }
-  }
+    const isUnit = unitMap[word];
+    const val = tamilNumbers[word] || (/^\d+(\.\d+)?/.test(word) ? parseFloat(word) : null);
 
-  if (quantity === null) {
-    quantity = 1;
+    // Rule: Keep sizeFound in the product name
+    if (sizeFound && String(val) === sizeFound) {
+      cleanedWords.push(word);
+      // Append 'g' if not present? Let's leave it to matching logic
+      continue;
+    }
+
+    if (isUnit) {
+      if (isCountBased || isKiloCase) {
+        if (isUnit === unit && !unitIdentified) {
+          unitIdentified = true;
+          continue;
+        }
+      } else if (sizeFound) {
+        // Keep weight units like 'gram' if it's a size case
+        cleanedWords.push(word);
+        continue;
+      }
+    }
+
+    const isFraction = fractionWords[word];
+    if (isFraction && !quantityIdentified) {
+      // Check if it matches the fraction used in quantity
+      // (This is simple, if any fraction is found and quantity has a decimal, skip it)
+      if (quantity % 1 !== 0) {
+        quantityIdentified = true;
+        continue;
+      }
+    }
+
+    if (val !== null && !quantityIdentified) {
+      if (val === quantity) {
+        quantityIdentified = true;
+        continue;
+      }
+    }
+
+    if (phoneticSuffixes.includes(word)) continue;
+
+    cleanedWords.push(word);
   }
 
   const product = cleanedWords.join(' ').trim();
@@ -170,6 +300,7 @@ function parseInput(text) {
 export default function Billing({ invoiceItems, setInvoiceItems }) {
   const [masterProducts, setMasterProducts] = useState([]);
   const [isListening, setIsListening] = useState(false);
+  const [listeningTarget, setListeningTarget] = useState('billing'); // 'billing' or 'manual'
   const [voiceLang, setVoiceLang] = useState('ta-IN'); // Tamil or English
   const [transcript, setTranscript] = useState('');
 
@@ -204,11 +335,18 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
       recognition.continuous = false;
       recognition.interimResults = false;
       recognition.onstart = () => setIsListening(true);
-      recognition.onend = () => setIsListening(false);
+      recognition.onend = () => {
+        setIsListening(false);
+      };
       recognition.onresult = (event) => {
         const text = event.results[0][0].transcript;
-        setTranscript(text);
-        processVoiceRef.current?.(text);
+        if (listeningTarget === 'manual') {
+          setSearchQuery(text);
+          performSearch(text);
+        } else {
+          setTranscript(text);
+          processVoiceRef.current?.(text);
+        }
       };
       recognitionRef.current = recognition;
     }
@@ -240,10 +378,8 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
     return sorted;
   };
 
-  // Live typing search suggestions
-  const handleSearchChange = (e) => {
-    const val = e.target.value;
-    setSearchQuery(val);
+  // Live typing search suggestions logic
+  const performSearch = (val) => {
     if (val.trim().length === 0) {
       setSearchSuggestions([]);
       setShowSuggestions(false);
@@ -260,12 +396,18 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
     const rawQ = val.toLowerCase();
 
     const suggestions = masterProducts.filter(p =>
-      p.name.toLowerCase().includes(rawQ) || 
+      p.name.toLowerCase().includes(rawQ) ||
       p.name.toLowerCase().includes(q) ||
       (p.barcode && p.barcode.includes(rawQ))
     ).slice(0, 8);
     setSearchSuggestions(suggestions);
     setShowSuggestions(true);
+  };
+
+  const handleSearchChange = (e) => {
+    const val = e.target.value;
+    setSearchQuery(val);
+    performSearch(val);
   };
   const selectSuggestion = (product) => {
     addItemToInvoice(product, parseFloat(manualQty) || 1);
@@ -277,36 +419,72 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
   };
 
   const processVoiceCommand = (text) => {
-    const { quantity, unit, product: searchName } = parseInput(text);
-
-    // Scale g/ml to kg/liter
-    let finalQty = quantity;
-    if (unit === 'g' || unit === 'ml') finalQty = quantity / 1000;
-
-    const baseQuery = (searchName || text).toLowerCase().trim();
-    if (!baseQuery) return;
-    
-    const query = normalizeQuery(baseQuery);
+    const items = splitMultipleItems(text);
     const products = masterProductsRef.current;
-    
-    const matched = products.find(p => {
-      const n = p.name.toLowerCase().trim();
-      return n === query || n.includes(query) || query.includes(n) || (p.barcode && p.barcode === baseQuery);
-    });
 
-    if (matched) {
-      addItemToInvoice(matched, finalQty);
-    } else {
-      setNewProduct({ name: searchName || text, price: '', sgst: '', cgst: '' });
-      setShowModal(true);
-    }
+    items.forEach(itemText => {
+      const { quantity, unit, product: searchName } = parseInput(itemText);
+      const baseQuery = (searchName || itemText).toLowerCase().trim();
+      if (!baseQuery) return;
+
+      const query = normalizeQuery(baseQuery);
+
+      // 1. Packet/Size Match (e.g. "Milagu 100")
+      let matched = null;
+      if (unit === 'pkt' || unit === 'pcs') {
+        matched = products.find(p => {
+          const n = p.name.toLowerCase();
+          // Match if name contains the query (e.g. "Milagu 100g" contains "milagu 100")
+          // or if the query contains the name
+          return n.includes(query) || query.includes(n);
+        });
+
+        if (matched) {
+          addItemToInvoice(matched, quantity); // Add 'quantity' number of packets
+          return;
+        }
+      }
+
+      // 2. Generic Weight Match (g/ml)
+      if (unit === 'g' || unit === 'ml') {
+        const packetPattern = `${quantity}${unit}`; // e.g. "100g"
+        matched = products.find(p => {
+          const n = p.name.toLowerCase();
+          return (n.includes(query) || query.includes(n)) && n.includes(packetPattern);
+        });
+
+        if (matched) {
+          addItemToInvoice(matched, 1); // Found specific packet, add 1
+          return;
+        }
+      }
+
+      // 3. Bulk Match
+      matched = products.find(p => {
+        const n = p.name.toLowerCase().trim();
+        return n === query || n.includes(query) || query.includes(n) || (p.barcode && p.barcode === baseQuery);
+      });
+
+      if (matched) {
+        // Scale g/ml to kg/liter for bulk items
+        let finalQty = quantity;
+        if (unit === 'g' || unit === 'ml') finalQty = quantity / 1000;
+        addItemToInvoice(matched, finalQty);
+      } else {
+        // If still no match, show modal for the last item (or collect all?)
+        // For now, just show modal for the first unknown
+        setNewProduct({ name: searchName || itemText, price: '', sgst: '', cgst: '' });
+        setShowModal(true);
+      }
+    });
   };
   processVoiceRef.current = processVoiceCommand;
 
-  const toggleListen = () => {
+  const toggleListen = (target = 'billing') => {
     if (isListening) {
       recognitionRef.current?.stop();
     } else {
+      setListeningTarget(target);
       setTranscript('');
       recognitionRef.current?.start();
     }
@@ -330,27 +508,52 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
     e.preventDefault();
     if (!searchQuery.trim()) return;
 
-    const { quantity, unit, product: searchName } = parseInput(searchQuery);
-    let finalQty = quantity;
-    if (unit === 'g' || unit === 'ml') finalQty = quantity / 1000;
+    const items = splitMultipleItems(searchQuery);
+    const products = masterProducts;
 
-    const query = searchName.toLowerCase();
-    const matched = masterProducts.find(p =>
-      p.name.toLowerCase() === query ||
-      p.barcode === searchQuery ||
-      p.name.toLowerCase().includes(query) ||
-      query.includes(p.name.toLowerCase())
-    );
+    items.forEach(itemText => {
+      const { quantity, unit, product: searchName } = parseInput(itemText);
+      const baseQuery = (searchName || itemText).toLowerCase().trim();
+      if (!baseQuery) return;
 
-    if (matched) {
-      addItemToInvoice(matched, finalQty * (parseFloat(manualQty) || 1));
-      setSearchQuery('');
-      setManualQty(1);
-      setShowSuggestions(false);
-    } else {
-      setNewProduct({ name: searchName || searchQuery, price: '', sgst: '', cgst: '' });
-      setShowModal(true);
-    }
+      const query = normalizeQuery(baseQuery);
+
+      // 1. Packet Priority Match
+      let matched = null;
+      if (unit === 'g' || unit === 'ml' || unit === 'pkt') {
+        const packetPattern = `${quantity}${unit}`;
+        matched = products.find(p => {
+          const n = p.name.toLowerCase();
+          return (n.includes(query) || query.includes(n)) && n.includes(packetPattern);
+        });
+
+        if (matched) {
+          addItemToInvoice(matched, 1);
+          return;
+        }
+      }
+
+      // 2. Generic Match
+      matched = products.find(p => {
+        const n = p.name.toLowerCase().trim();
+        return n === query || n.includes(query) || query.includes(n) || (p.barcode && p.barcode === itemText);
+      });
+
+      if (matched) {
+        let finalQty = quantity;
+        if (unit === 'g' || unit === 'ml') finalQty = quantity / 1000;
+        addItemToInvoice(matched, finalQty);
+      } else {
+        setNewProduct({ name: searchName || itemText, price: '', sgst: '', cgst: '' });
+        setShowModal(true);
+      }
+    });
+
+    setSearchQuery('');
+    setSearchSuggestions([]);
+    setShowSuggestions(false);
+    setManualQty(1);
+    searchRef.current?.focus();
   };
 
   const removeItem = (id) => setInvoiceItems(prev => prev.filter(item => item.id !== id));
@@ -442,7 +645,7 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
                 </button>
               </div>
             </div>
-            
+
             <button
               onClick={toggleListen}
               className={isListening ? 'btn-danger' : 'btn-primary'}
@@ -466,16 +669,40 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
             <form onSubmit={handleManualAdd} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div style={{ position: 'relative' }}>
                 <label>Product Name / Barcode</label>
-                <input
-                  ref={searchRef}
-                  className="input"
-                  value={searchQuery}
-                  onChange={handleSearchChange}
-                  onFocus={() => searchQuery && setShowSuggestions(true)}
-                  onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
-                  placeholder="Search product or scan..."
-                  autoComplete="off"
-                />
+                <div style={{ position: 'relative' }}>
+                  <input
+                    ref={searchRef}
+                    className="input"
+                    value={searchQuery}
+                    onChange={handleSearchChange}
+                    onFocus={() => searchQuery && setShowSuggestions(true)}
+                    onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
+                    placeholder="Search product or scan..."
+                    autoComplete="off"
+                    style={{ paddingRight: '2.5rem' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => toggleListen('manual')}
+                    style={{
+                      position: 'absolute',
+                      right: '0.5rem',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'none',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: '1.2rem',
+                      color: listeningTarget === 'manual' && isListening ? 'var(--accent-red)' : 'var(--text-secondary)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center'
+                    }}
+                    title="Voice Search"
+                  >
+                    {listeningTarget === 'manual' && isListening ? '🛑' : '🎤'}
+                  </button>
+                </div>
                 {/* Live suggestions dropdown */}
                 {showSuggestions && searchSuggestions.length > 0 && (
                   <div style={{
@@ -542,8 +769,8 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
           {/* ── Invoice Table ─────────────────────────────────────────────── */}
           <div className="card invoice-card" style={{ padding: '2rem', background: '#fff', color: '#000', minHeight: '100%' }}>
             <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-              <h1 style={{ margin: 0, fontSize: '1.8rem', fontWeight: 700, color: '#111' }}>ANNAMALAI SUPER MARKET</h1>
-              <p style={{ margin: '0.2rem 0', color: '#555', fontSize: '0.9rem' }}>GSTIN: 33ABCDE1234FXZ5 | Ph: 9876543210</p>
+              <h1 style={{ margin: 0, fontSize: '1.8rem', fontWeight: 700, color: '#111' }}>ANNAMALAI MALIGAI </h1>
+              <p style={{ margin: '0.2rem 0', color: '#555', fontSize: '0.9rem' }}>GSTIN: 33BPAPS2475H1ZV | Ph: +91 9944009490</p>
               <hr style={{ margin: '1rem 0', borderColor: '#eee' }} />
             </div>
 

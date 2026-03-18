@@ -41,13 +41,13 @@ export default function Sidebar({ activePage, setActivePage }) {
           <Store size={24} />
         </div>
         <div>
-          <h1 style={{ fontSize: '1.1rem', margin: 0, fontWeight: 600 }}>Annamalai</h1>
+          <h1 style={{ fontSize: '1.1rem', margin: 0, fontWeight: 600 }}>ANNAMALAI MALIGAI</h1>
           <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0 }}>Super Market</p>
         </div>
       </div>
 
       <nav style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-        <button 
+        <button
           onClick={() => setActivePage('billing')}
           style={navItemStyle(activePage === 'billing')}
         >
@@ -55,7 +55,7 @@ export default function Sidebar({ activePage, setActivePage }) {
           Billing Dashboard
         </button>
 
-        <button 
+        <button
           onClick={() => setActivePage('master')}
           style={navItemStyle(activePage === 'master')}
         >
@@ -63,7 +63,7 @@ export default function Sidebar({ activePage, setActivePage }) {
           Product Master
         </button>
 
-        <button 
+        <button
           onClick={() => setActivePage('history')}
           style={navItemStyle(activePage === 'history')}
         >
