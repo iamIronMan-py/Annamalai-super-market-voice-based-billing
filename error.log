@@ -1,0 +1,138 @@
+  • electron-builder  version=26.8.1 os=10.0.26100
+  • loaded configuration  file=package.json ("build" field)
+  • description is missed in the package.json  appPackageFile=C:\Users\acer\.gemini\antigravity\scratch\annamalai-billing\package.json
+  • author is missed in the package.json  appPackageFile=C:\Users\acer\.gemini\antigravity\scratch\annamalai-billing\package.json
+  • executing @electron/rebuild  electronVersion=41.0.3 arch=x64 buildFromSource=false workspaceRoot=C:\Users\acer\.gemini\antigravity\scratch\annamalai-billing projectDir=./ appDir=./
+  • installing native dependencies  arch=x64
+  • completed installing native dependencies
+  • packaging       platform=win32 arch=x64 electron=41.0.3 appOutDir=dist-electron\win-unpacked
+  • searching for node modules  pm=npm searchDir=C:\Users\acer\.gemini\antigravity\scratch\annamalai-billing
+(node:12520) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+  • duplicate dependency references  dependencies=["react@18.3.1","react@18.3.1","loose-envify@1.4.0","loose-envify@1.4.0"]
+  • updating asar integrity executable resource  executablePath=dist-electron\win-unpacked\Annamalai Billing.exe
+  • default Electron icon is used  reason=application icon is not set
+  • downloading     url=https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=5.6 MB parts=1
+  • downloaded      url=https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-2.6.0/winCodeSign-2.6.0.7z duration=3.024s
+  ⨯ cannot execute  cause=exit status 2
+                    out=
+    7-Zip (a) 21.07 (x64) : Copyright (c) 1999-2021 Igor Pavlov : 2021-12-26
+    
+    Scanning the drive for archives:
+    1 file, 5635384 bytes (5504 KiB)
+    
+    Extracting archive: C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\824264707.7z
+    --
+    Path = C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\824264707.7z
+    Type = 7z
+    Physical Size = 5635384
+    Headers Size = 1492
+    Method = LZMA2:24m LZMA:20 BCJ2
+    Solid = +
+    Blocks = 2
+    
+    
+    Sub items Errors: 2
+    
+    Archives with Errors: 1
+    
+    Sub items Errors: 2
+    
+                    errorOut=ERROR: Cannot create symbolic link : A required privilege is not held by the client. : C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\824264707\darwin\10.12\lib\libcrypto.dylib
+    ERROR: Cannot create symbolic link : A required privilege is not held by the client. : C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\824264707\darwin\10.12\lib\libssl.dylib
+    
+                    command='C:\Users\acer\.gemini\antigravity\scratch\annamalai-billing\node_modules\7zip-bin\win\x64\7za.exe' x -snld -bd 'C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\824264707.7z' '-oC:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\824264707'
+                    workingDir=C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign
+  • downloading     url=https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=5.6 MB parts=1
+  • downloaded      url=https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-2.6.0/winCodeSign-2.6.0.7z duration=1.777s
+  ⨯ cannot execute  cause=exit status 2
+                    out=
+    7-Zip (a) 21.07 (x64) : Copyright (c) 1999-2021 Igor Pavlov : 2021-12-26
+    
+    Scanning the drive for archives:
+    1 file, 5635384 bytes (5504 KiB)
+    
+    Extracting archive: C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\702724575.7z
+    --
+    Path = C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\702724575.7z
+    Type = 7z
+    Physical Size = 5635384
+    Headers Size = 1492
+    Method = LZMA2:24m LZMA:20 BCJ2
+    Solid = +
+    Blocks = 2
+    
+    
+    Sub items Errors: 2
+    
+    Archives with Errors: 1
+    
+    Sub items Errors: 2
+    
+                    errorOut=ERROR: Cannot create symbolic link : A required privilege is not held by the client. : C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\702724575\darwin\10.12\lib\libcrypto.dylib
+    ERROR: Cannot create symbolic link : A required privilege is not held by the client. : C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\702724575\darwin\10.12\lib\libssl.dylib
+    
+                    command='C:\Users\acer\.gemini\antigravity\scratch\annamalai-billing\node_modules\7zip-bin\win\x64\7za.exe' x -snld -bd 'C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\702724575.7z' '-oC:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\702724575'
+                    workingDir=C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign
+  • downloading     url=https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=5.6 MB parts=1
+  • downloaded      url=https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-2.6.0/winCodeSign-2.6.0.7z duration=2.192s
+  ⨯ cannot execute  cause=exit status 2
+                    out=
+    7-Zip (a) 21.07 (x64) : Copyright (c) 1999-2021 Igor Pavlov : 2021-12-26
+    
+    Scanning the drive for archives:
+    1 file, 5635384 bytes (5504 KiB)
+    
+    Extracting archive: C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\739240691.7z
+    --
+    Path = C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\739240691.7z
+    Type = 7z
+    Physical Size = 5635384
+    Headers Size = 1492
+    Method = LZMA2:24m LZMA:20 BCJ2
+    Solid = +
+    Blocks = 2
+    
+    
+    Sub items Errors: 2
+    
+    Archives with Errors: 1
+    
+    Sub items Errors: 2
+    
+                    errorOut=ERROR: Cannot create symbolic link : A required privilege is not held by the client. : C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\739240691\darwin\10.12\lib\libcrypto.dylib
+    ERROR: Cannot create symbolic link : A required privilege is not held by the client. : C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\739240691\darwin\10.12\lib\libssl.dylib
+    
+                    command='C:\Users\acer\.gemini\antigravity\scratch\annamalai-billing\node_modules\7zip-bin\win\x64\7za.exe' x -snld -bd 'C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\739240691.7z' '-oC:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\739240691'
+                    workingDir=C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign
+  • downloading     url=https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-2.6.0/winCodeSign-2.6.0.7z size=5.6 MB parts=1
+  • downloaded      url=https://github.com/electron-userland/electron-builder-binaries/releases/download/winCodeSign-2.6.0/winCodeSign-2.6.0.7z duration=2.326s
+  ⨯ cannot execute  cause=exit status 2
+                    out=
+    7-Zip (a) 21.07 (x64) : Copyright (c) 1999-2021 Igor Pavlov : 2021-12-26
+    
+    Scanning the drive for archives:
+    1 file, 5635384 bytes (5504 KiB)
+    
+    Extracting archive: C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\936263739.7z
+    --
+    Path = C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\936263739.7z
+    Type = 7z
+    Physical Size = 5635384
+    Headers Size = 1492
+    Method = LZMA2:24m LZMA:20 BCJ2
+    Solid = +
+    Blocks = 2
+    
+    
+    Sub items Errors: 2
+    
+    Archives with Errors: 1
+    
+    Sub items Errors: 2
+    
+                    errorOut=ERROR: Cannot create symbolic link : A required privilege is not held by the client. : C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\936263739\darwin\10.12\lib\libcrypto.dylib
+    ERROR: Cannot create symbolic link : A required privilege is not held by the client. : C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\936263739\darwin\10.12\lib\libssl.dylib
+    
+                    command='C:\Users\acer\.gemini\antigravity\scratch\annamalai-billing\node_modules\7zip-bin\win\x64\7za.exe' x -snld -bd 'C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\936263739.7z' '-oC:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign\936263739'
+                    workingDir=C:\Users\acer\AppData\Local\electron-builder\Cache\winCodeSign
