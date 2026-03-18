@@ -97,6 +97,22 @@ body {
   filter: brightness(1.1);
 }
 
+.btn-secondary {
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+  padding: 0.75rem 1.5rem;
+  border-radius: var(--border-radius-md);
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.btn-secondary:hover {
+  border-color: var(--accent-primary);
+  color: var(--text-primary);
+}
+
 .card {
   background: var(--bg-secondary);
   border-radius: var(--border-radius-lg);
@@ -151,32 +167,37 @@ label {
   background: var(--text-tertiary); 
 }
 
+/* print-only: visible only during printing */
+.print-only { display: none; }
+
 /* Print Styles */
 @media print {
   body {
     background-color: white;
     color: black;
   }
-  
-  /* Hide sidebar and all other unneeded elements */
+
   nav, .no-print, header {
     display: none !important;
   }
-  
-  /* Reset margins for printing */
+
+  .print-only {
+    display: inline !important;
+  }
+
   main {
     padding: 0 !important;
     background: white !important;
     overflow: visible !important;
   }
-  
+
   .invoice-card {
     border: none !important;
     box-shadow: none !important;
     padding: 0 !important;
     width: 100% !important;
   }
-  
+
   @page {
     margin: 1cm;
   }
