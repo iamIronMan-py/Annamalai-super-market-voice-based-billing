@@ -85,12 +85,33 @@ function isWholeWordMatch(text, query) {
   if (!text || !query) return false;
   let index = text.indexOf(query);
   while (index !== -1) {
-    const before = index === 0 || text[index - 1] === ' ';
-    const after = index + query.length === text.length || text[index + query.length] === ' ';
+    const before = index === 0 || !/[a-zA-Z0-9\u0B80-\u0BFF]/.test(text[index - 1]);
+    const after = index + query.length === text.length || !/[a-zA-Z0-9\u0B80-\u0BFF]/.test(text[index + query.length]);
     if (before && after) return true;
     index = text.indexOf(query, index + 1);
   }
   return false;
+}
+
+function normalizeForMatch(str) {
+  if (!str) return '';
+  let s = str.toLowerCase().trim();
+  // Normalize units to common English short forms for matching
+  const unitNorms = [
+    { regex: /(கிராம்|gms|grams|gram)/g, val: 'g' },
+    { regex: /(கிலோ|kgs|kilo|kilograms|kg)/g, val: 'kg' },
+    { regex: /(மி\.லி|milli|mi\s*li|mlt|ml)/g, val: 'ml' },
+    { regex: /(லிட்டர்|litres|liter|l)/g, val: 'l' },
+    { regex: /(பீஸ்|pcs|piece|pieces)/g, val: 'pcs' },
+    { regex: /(பாக்கெட்|pkt|packet)/g, val: 'pkt' },
+    { regex: /(ரூபாய்|ரூ|rs)/g, val: 'rs' }
+  ];
+  unitNorms.forEach(n => {
+    s = s.replace(n.regex, n.val);
+  });
+  // Standardize spacing around numbers and units (e.g. "100 g" -> "100g")
+  s = s.replace(/(\d+)\s*([a-z]+)/g, '$1$2').replace(/\s+/g, ' ');
+  return s;
 }
 
 // Simple Thanglish to Tamil mapping for search
@@ -164,12 +185,14 @@ function parseInput(text) {
   let unit = 'kg';
   let normalizedText = text
     .toLowerCase()
+    .replace(/₹/g, ' ரூபாய் ')
     .replace(/[.,/#!$%^&*;:{}=\-_`~()]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
-  const packetSizes = ['50', '100', '200', '250', '500', '750'];
+  const packetSizes = ['1', '5', '10', '12', '20', '25', '50', '100', '200', '250', '500', '750'];
   const isKiloCase = normalizedText.includes('கிலோ') || normalizedText.includes('kg') || normalizedText.includes('kilo');
+  const isRateCase = normalizedText.includes('ரூபாய்') || normalizedText.includes('ரூ') || normalizedText.includes('rs');
 
   // 1. Identify if it's a count-based input (pkt, pcs)
   const countBasedKeywords = ['பாக்கெட்', 'பாக்கட்', 'பாக்கெட்ஸ்', 'packet', 'pkt', 'pack', 'பீஸ்', 'பீஸஸ்', 'pcs', 'piece', 'pieces', 'nos', 'number', 'எண்'];
@@ -178,12 +201,21 @@ function parseInput(text) {
   const words = normalizedText.split(/\s+/);
   let sizeFound = null;
 
-  // 2. Pre-check for packet sizes (50, 100, 250 etc.)
+  // 2. Pre-check for packet sizes or rates (50, 100, 250, 10, 12, etc.)
   if (!isKiloCase) {
-    for (const word of words) {
-      if (packetSizes.includes(word)) {
-        sizeFound = word;
-        break;
+    // Check for rate indicators explicitly: (\d+) ரூபாய் or ரூபாய் (\d+)
+    const rateMatchSuffix = normalizedText.match(/(\d+)\s*(ரூபாய்|ரூ|rs)/);
+    const rateMatchPrefix = normalizedText.match(/(ரூபாய்|ரூ|rs)\s*(\d+)/);
+    if (rateMatchSuffix) {
+      sizeFound = rateMatchSuffix[1];
+    } else if (rateMatchPrefix) {
+      sizeFound = rateMatchPrefix[2];
+    } else {
+      for (const word of words) {
+        if (packetSizes.includes(word)) {
+          sizeFound = word;
+          break;
+        }
       }
     }
   }
@@ -213,53 +245,70 @@ function parseInput(text) {
     }
   }
 
-  // 4. Fallback extraction for normal cases
-  if (quantity === null) {
-    // Check for specific packet weight formats like "100g", "200ml"
-    const packetMatch = normalizedText.match(/(\d+)\s*(g|ml|kg|l)\b/);
-    if (packetMatch) {
-      const val = parseFloat(packetMatch[1]);
-      const u = unitMap[packetMatch[2]] || packetMatch[2];
+  // 4. Identify Quantity
+  const numberWords = words.map((w, i) => ({
+    val: tamilNumbers[w] || (/^\d+(\.\d+)?/.test(w) ? parseFloat(w) : null),
+    index: i,
+    word: w
+  })).filter(n => n.val !== null);
 
-      if (!isKiloCase && packetSizes.includes(String(val))) {
-        // This is a size, quantity is 1
-        quantity = 1;
-        unit = 'pkt';
-      } else {
-        quantity = val;
-        unit = u;
+  if (numberWords.length > 0) {
+    // A number is a quantity if it's:
+    // 1. At the very start or very end
+    // 2. Nearest to "packet"/"pcs"/"kg"
+    // 3. Not in our protected list (unless it's the only number)
+    const protectedNumbers = ['65', '7', '5', '3'];
+
+    const quantityCandidate = numberWords.find(n => {
+      if (String(n.val) === sizeFound) return false;
+      
+      // If it's a protected number, only take it if it's at a very clear quantity position (start/end)
+      // AND it's not the only number (if only number is 65, it's likely part of the name, default quantity=1)
+      if (protectedNumbers.includes(String(n.val))) {
+        return false; 
       }
-    }
+      
+      const isAtBoundary = n.index === 0 || n.index === words.length - 1;
+      const isNearUnit = (words[n.index + 1] && unitMap[words[n.index + 1]]) || 
+                         (words[n.index - 1] && unitMap[words[n.index - 1]]);
+      return isAtBoundary || isNearUnit;
+    });
 
-    if (quantity === null) {
-      // Decimal / integer
-      // Search for numbers, excluding the sizeFound if possible
-      for (const word of words) {
-        const val = tamilNumbers[word] || (/^\d+(\.\d+)?/.test(word) ? parseFloat(word) : null);
-        if (val !== null) {
-          if (isKiloCase) {
-            quantity = val;
-            break;
-          } else if (String(val) !== sizeFound) {
-            quantity = val;
-            break;
-          }
-        }
-      }
-
-      // Fraction words
-      for (const [word, val] of Object.entries(fractionWords)) {
-        if (normalizedText.includes(word)) {
-          quantity = (quantity || 1) * val;
-          break;
-        }
+    if (quantityCandidate) {
+      quantity = quantityCandidate.val;
+    } else {
+      // Final desperation: if only ONE number exists and it's not sizeFound and not 65
+      if (numberWords.length === 1 && String(numberWords[0].val) !== sizeFound && !protectedNumbers.includes(String(numberWords[0].val))) {
+        quantity = numberWords[0].val;
       }
     }
   }
 
-  // Final fallback
+  // Handle pocket weight formats like "100g", "200ml" in the product name
+  if (quantity === null) {
+    const packetMatch = normalizedText.match(/(\d+)\s*(g|ml|kg|l)\b/);
+    if (packetMatch) {
+      const val = parseFloat(packetMatch[1]);
+      if (!isKiloCase && packetSizes.includes(String(val))) {
+        quantity = 1;
+        unit = 'pkt';
+      } else {
+        quantity = val;
+        unit = unitMap[packetMatch[2]] || packetMatch[2];
+      }
+    }
+  }
+
+  // Handle fraction words
+  for (const [word, val] of Object.entries(fractionWords)) {
+    if (normalizedText.includes(word)) {
+      quantity = (quantity || 1) * val;
+      break;
+    }
+  }
+
   if (quantity === null) quantity = 1;
-  if (sizeFound && !isKiloCase) unit = 'pkt';
+  if ((sizeFound || isRateCase) && !isKiloCase) unit = 'pkt';
 
   // 5. Build Product Name (Clean noise)
   const cleanedWords = [];
@@ -269,6 +318,18 @@ function parseInput(text) {
   for (const word of words) {
     const isUnit = unitMap[word];
     const val = tamilNumbers[word] || (/^\d+(\.\d+)?/.test(word) ? parseFloat(word) : null);
+
+    // Rule: Keep sizeFound in the product name
+    if (sizeFound && String(val) === sizeFound) {
+      cleanedWords.push(word);
+      continue;
+    }
+
+    // Rule: Keep protected numbers in the product name
+    if (protectedNumbers && protectedNumbers.includes(String(val))) {
+      cleanedWords.push(word);
+      continue;
+    }
 
     // Rule: Keep sizeFound in the product name
     if (sizeFound && String(val) === sizeFound) {
@@ -435,11 +496,22 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
     const q = normalizeQuery(searchName || val);
     const rawQ = val.toLowerCase();
 
-    const suggestions = masterProducts.filter(p =>
-      p.name.toLowerCase().includes(rawQ) ||
-      p.name.toLowerCase().includes(q) ||
-      (p.barcode && p.barcode.includes(rawQ))
-    ).sort((a, b) => {
+    const qWords = q.split(/\s+/).filter(w => w.length > 0);
+    const rawWords = rawQ.split(/\s+/).filter(w => w.length > 0);
+
+    const suggestions = masterProducts.filter(p => {
+      const name = p.name.toLowerCase();
+      const normName = normalizeForMatch(p.name);
+      
+      // Strict contains
+      if (name.includes(rawQ) || name.includes(q)) return true;
+      if (p.barcode && p.barcode.includes(rawQ)) return true;
+
+      // Fuzzy: All query words present in any order
+      const allWordsPresent = qWords.length > 0 && qWords.every(w => name.includes(w) || normName.includes(w)) ||
+                             (rawWords.length > 0 && rawWords.every(w => name.includes(w)));
+      return allWordsPresent;
+    }).sort((a, b) => {
       const aName = a.name.toLowerCase();
       const bName = b.name.toLowerCase();
       
@@ -491,75 +563,66 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
       if (!baseQuery) return;
 
       const query = normalizeQuery(baseQuery);
+      const normQuery = normalizeForMatch(query);
+      const isEnglishQuery = /^[a-zA-Z0-9\s.,-]+$/.test(query);
 
-      // 1. Packet/Size Match (e.g. "Milagu 100")
+      const findMatch = (pattern, isStrict = false) => {
+        const patternWords = pattern.split(/\s+/).filter(w => w.length > 0);
+        return products.find(p => {
+          const normName = normalizeForMatch(p.name);
+          
+          let matchableName = normName;
+          if (isEnglishQuery) {
+            const bracketMatch = p.name.match(/\(([^)]+)\)/);
+            if (bracketMatch) {
+              matchableName = normalizeForMatch(bracketMatch[1]);
+            }
+          }
+
+          if (isStrict) {
+            return matchableName === pattern || normName === pattern;
+          } else {
+            // Whole word or Fuzzy (all words present in any order)
+            if (isWholeWordMatch(matchableName, pattern) || isWholeWordMatch(normName, pattern)) return true;
+            
+            // If and only if the pattern is long enough, try order-independent matching
+            if (patternWords.length >= 2) {
+               return patternWords.every(w => matchableName.includes(w) || normName.includes(w));
+            }
+            return false;
+          }
+        });
+      };
+
+      // 1. Specific Packet Match (e.g. "100g")
       let matched = null;
-      if (unit === 'pkt' || unit === 'pcs') {
-        // Find best match: prioritize absolute exact match first
-        matched = products.find(p => p.name.toLowerCase().trim() === query);
-
-        // Then prioritize whole word match
-        if (!matched) {
-          matched = products.find(p => {
-            const n = p.name.toLowerCase();
-            return isWholeWordMatch(n, query);
-          });
-        }
-
-        // (Broad fallback removed to prevent false positives like சீரகம் matching பெருஞ்சீரகம்)
-        if (matched) {
-          addItemToInvoice(matched, quantity); // Add 'quantity' number of packets
-          return;
-        }
-      }
-
-      // 2. Generic Weight Match (g/ml)
       if (unit === 'g' || unit === 'ml') {
-        const packetPattern = `${quantity}${unit}`; // e.g. "100g"
+        const packetPattern = normalizeForMatch(`${quantity}${unit}`);
+        matched = findMatch(packetPattern, true) || findMatch(packetPattern, false);
         
-        // Prioritize exact match with packet pattern
-        matched = products.find(p => {
-          const n = p.name.toLowerCase();
-          return n === query && n.includes(packetPattern);
-        });
-
-        // Then prioritize whole word match with packet pattern
-        if (!matched) {
-          matched = products.find(p => {
-            const n = p.name.toLowerCase();
-            const isWholeWord = isWholeWordMatch(n, query);
-            return isWholeWord && n.includes(packetPattern);
-          });
-        }
-
-        // (Broad fallback removed to prevent false positives)
         if (matched) {
-          addItemToInvoice(matched, 1); // Found specific packet, add 1
+          addItemToInvoice(matched, 1);
           return;
         }
       }
 
-      // 3. Bulk Match
-      // Prioritize absolute exact match
-      matched = products.find(p => p.name.toLowerCase().trim() === query || (p.barcode && p.barcode === baseQuery));
+      // 2. Exact or Whole Word Match
+      matched = findMatch(normQuery, true) || findMatch(normQuery, false);
 
-      // Then prioritize whole word
-      if (!matched) {
+      // 3. Fuzzy Fallback (for difficult words like Aashirvaad)
+      if (!matched && query.length >= 4) {
+        // Try simple includes match as a broader fallback
         matched = products.find(p => {
-          const n = p.name.toLowerCase().trim();
-          return isWholeWordMatch(n, query);
+          const normName = normalizeForMatch(p.name);
+          return normName.includes(normQuery) || (isEnglishQuery && p.name.toLowerCase().includes(query));
         });
       }
 
-      // (Broad fallback removed to prevent false positives)
       if (matched) {
-        // Scale g/ml to kg/liter for bulk items
         let finalQty = quantity;
         if (unit === 'g' || unit === 'ml') finalQty = quantity / 1000;
         addItemToInvoice(matched, finalQty);
       } else {
-        // If still no match, show modal for the last item (or collect all?)
-        // For now, just show modal for the first unknown
         setNewProduct({ name: searchName || itemText, price: '' });
         setShowModal(true);
       }

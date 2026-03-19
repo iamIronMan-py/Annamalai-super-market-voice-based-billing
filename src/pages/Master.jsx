@@ -1,5 +1,90 @@
 import { useState, useEffect, useRef } from 'react';
 import { db } from '../services/db';
+import * as XLSX from 'xlsx';
+
+// Brand & Item Mappings for Auto-Tamil Transformation
+const BRAND_MAP = {
+  'AACHI': 'ஆச்சி', 'SAKTHI': 'சக்தி', 'AASHIRVAAD': 'ஆசீர்வாத்', 'COLGATE': 'கோல்கேட்',
+  'PANTENE': 'பேன்டீன்', 'AJAY': 'அஜய்', 'ALAMU': 'அலமு', 'AGNI': 'அக்னி', 'ABHISHAKA': 'அபிஷேகா',
+  'TATA': 'டாடா', 'SURF EXCEL': 'சர்ப் எக்செல்', 'HORLICKS': 'ஹார்லிக்ஸ்', 'BOOST': 'பூஸ்ட்',
+  'BRU': 'புரூ', 'SUNRISE': 'சன்ரைஸ்', 'TAJ MAHAL': 'தாஜ் மஹால்', '3 ROSES': '3 ரோஸஸ்'
+};
+
+const ITEM_MAP = {
+  'CHICKEN MASALA': 'சிக்கன் மசாலா', 'MUTTON MASALA': 'மட்டன் மசாலா',
+  'SAMBAR POWDER': 'சாம்பார் பொடி', 'BIRYANI MASALA': 'பிரியாணி மசாலா',
+  'GARAM MASALA': 'கரம் மசாலா', 'CHICKEN 65': 'சிக்கன் 65',
+  'KULAMBU THULL': 'குழம்பு தூள்', 'ATTA': 'ஆட்டா', 'SHAMPOO': 'ஷாம்பு',
+  'GINGELLY OIL': 'நல்லெண்ணெய்', 'GROUNDNUT OIL': 'கடலை எண்ணெய்',
+  'ACID': 'ஆசிட்', 'PRESH': 'பிரஷ்', 'AJINAMOTO': 'அஜினமோட்டோ',
+  'VANASPATI': 'வனஸ்பதி', 'THUVARAM PARUPPU': 'துவரம் பருப்பு',
+  'PAPER ROLL': 'பேப்பர் ரோல்', 'CANDY': 'கேண்டி', 'TARMARIND POWDER': 'புளி பொடி',
+  'KESARI POWDER': 'கேசரி பவுடர்', 'SALT': 'உப்பு', 'PODI': 'பொடி',
+  'SOAP': 'சோப்பு', 'DISH WASH': 'டிஷ் வாஷ்', 'DETERGENT': 'டிடர்ஜென்ட்',
+  'TOOTHPASTE': 'டூத்பேஸ்ட்', 'TOOTHBRUSH': 'டூத்பிரஷ்', 'PICKLE': 'ஊறுகாய்'
+};
+
+const formatImportedName = (rawName) => {
+  let name = rawName.toUpperCase().trim();
+  let weight = '';
+  
+  // Extract Weight/Price Suffix (e.g. -12RS, -50GMS, 1KG, 500G, 1PCS, 1PKT)
+  const weightRegex = /[- ](\d+\s*(GMS|G|KG|KGS|ML|MLT|LTR|L|PCS|SAR|RS|SARM|SET|PCS|PKT|PACKET))$/i;
+  const match = name.match(weightRegex);
+  if (match) {
+    weight = match[1];
+    name = name.replace(weightRegex, '').trim();
+  }
+
+  // Handle embedded weights like "THUVARAM PARUPPU 1KG"
+  const innerWeightRegex = /(\d+\s*(KG|G|ML|L|LTR))$/i;
+  const matchInner = name.match(innerWeightRegex);
+  if (matchInner && !weight) {
+    weight = matchInner[1];
+    name = name.replace(innerWeightRegex, '').trim();
+  }
+
+  // Translation
+  let tamilBrand = '';
+  for (const [en, ta] of Object.entries(BRAND_MAP)) {
+    if (name.includes(en)) {
+      tamilBrand = ta;
+      name = name.replace(en, '').trim();
+      break;
+    }
+  }
+
+  let tamilItem = '';
+  for (const [en, ta] of Object.entries(ITEM_MAP)) {
+    if (name.includes(en)) {
+      tamilItem = ta;
+      name = name.replace(en, '').trim();
+      break;
+    }
+  }
+
+  // Combine
+  const UNIT_CONV = {
+    'GMS': 'கிராம்', 'G': 'கிராம்', 'GRAMS': 'கிராம்',
+    'KG': 'கிலோ', 'KGS': 'கிலோ', 'KILO': 'கிலோ',
+    'ML': 'மி.லி', 'MLT': 'மி.லி', 'LTR': 'லிட்டர்', 'L': 'லிட்டர்',
+    'PCS': 'பீஸ்', 'PKT': 'பாக்கெட்', 'PACKET': 'பாக்கெட்', 'RS': 'ரூபாய்'
+  };
+
+  let tamilWeight = weight.toUpperCase();
+  for (const [en, ta] of Object.entries(UNIT_CONV)) {
+    const reg = new RegExp(`(\\d+)\\s*${en}$`, 'i');
+    if (tamilWeight.match(reg)) {
+      tamilWeight = tamilWeight.replace(reg, `$1 ${ta}`);
+      break;
+    }
+  }
+
+  const tamilPart = [tamilBrand, tamilItem, name].filter(Boolean).join(' ');
+  const englishPart = rawName.replace(/[- ]\d+.*$/, '').trim();
+  
+  return `${tamilPart} ${tamilWeight} (${englishPart} ${weight})`.trim().replace(/\s+/g, ' ');
+};
 
 const emptyForm = { name: '', price: '', barcode: '' };
 
@@ -179,10 +264,93 @@ export default function Master() {
     }
   };
 
-  const filteredProducts = products.filter(p =>
-    p.name.toLowerCase().includes(searchFilter.toLowerCase()) ||
-    (p.barcode && p.barcode.includes(searchFilter))
-  );
+  const handleImportExcel = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async (evt) => {
+      const bstr = evt.target.result;
+      const wb = XLSX.read(bstr, { type: 'binary' });
+      const wsname = wb.SheetNames[0];
+      const ws = wb.Sheets[wsname];
+      const data = XLSX.utils.sheet_to_json(ws, { header: 1 });
+
+      let addedCount = 0;
+      let skippedCount = 0;
+
+      for (let i = 0; i < data.length; i++) {
+        const row = data[i];
+        if (row.length < 2) continue;
+
+        const rawName = String(row[0] || '').trim();
+        const price = parseFloat(row[1]) || 0;
+
+        if (!rawName) continue;
+
+        const formattedName = formatImportedName(rawName);
+
+        // Check for duplicates
+        const isDuplicate = products.some(p => p.name.toLowerCase().trim() === formattedName.toLowerCase().trim());
+        if (isDuplicate) {
+          skippedCount++;
+          continue;
+        }
+
+        await db.addProduct({
+          name: formattedName,
+          price: price,
+          barcode: '',
+        });
+        addedCount++;
+      }
+
+      alert(`Import Complete!\nAdded: ${addedCount}\nSkipped: ${skippedCount} duplicates.`);
+      loadProducts();
+      e.target.value = null; // Reset input
+    };
+    reader.readAsBinaryString(file);
+  };
+
+  const downloadTemplate = () => {
+    const csvContent = "data:text/csv;charset=utf-8,Product Name,Price\nAACHI BIRYANI MASALA-12RS,12.00\nAASHIRVAAD ATTA-1KGS,329.00\n";
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", "product_import_template.csv");
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const filteredProducts = products.filter(p => {
+    const q = searchFilter.toLowerCase().trim();
+    if (!q) return true;
+    
+    // Check barcode/QR first
+    if (p.barcode && p.barcode.includes(q)) return true;
+    
+    const name = p.name.toLowerCase();
+    const qWords = q.split(/\s+/).filter(w => w.length > 0);
+    
+    // Fuzzy check: All query words present in any order
+    if (qWords.length > 0 && qWords.every(word => name.includes(word))) return true;
+
+    // Check individual parts (Tamil and English)
+    const bracketMatch = p.name.match(/\(([^)]+)\)/);
+    if (bracketMatch) {
+      const englishPart = bracketMatch[1].toLowerCase();
+      if (englishPart.includes(q)) return true;
+      if (qWords.length > 0 && qWords.every(word => englishPart.includes(word))) return true;
+    }
+    
+    // Check Tamil part (before brackets)
+    const tamilPart = p.name.split('(')[0].toLowerCase();
+    if (tamilPart.includes(q)) return true;
+    if (qWords.length > 0 && qWords.every(word => tamilPart.includes(word))) return true;
+
+    return false;
+  });
 
   return (
     <div style={{ padding: '2rem', height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -346,11 +514,25 @@ export default function Master() {
             <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
               <input
                 className="input"
-                style={{ width: '200px', margin: 0 }}
+                style={{ width: '150px', margin: 0 }}
                 placeholder="🔍 Search..."
                 value={searchFilter}
                 onChange={e => setSearchFilter(e.target.value)}
               />
+              <button onClick={downloadTemplate} style={{ background: 'transparent', border: '1px solid var(--border-color)', color: 'var(--text-secondary)', padding: '0.4rem 0.8rem', borderRadius: '6px', fontSize: '0.8rem', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                Template 📥
+              </button>
+              <div style={{ position: 'relative' }}>
+                <button className="btn-secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
+                  Import 📤
+                </button>
+                <input
+                  type="file"
+                  accept=".xlsx, .xls, .csv"
+                  onChange={handleImportExcel}
+                  style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0, cursor: 'pointer' }}
+                />
+              </div>
               <button
                 type="button"
                 onClick={() => toggleVoice('search')}
