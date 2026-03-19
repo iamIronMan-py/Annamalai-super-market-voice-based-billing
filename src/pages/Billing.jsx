@@ -51,6 +51,48 @@ const tamilToEnglishMap = {
   'பாதாம்': 'Almond',
 };
 
+const tamilNumbers = {
+  'ஒரு': 1, 'ஒன்னு': 1, 'ரெண்டு': 2, 'இரண்டு': 2,
+  'மூன்று': 3, 'மூணு': 3, 'நான்கு': 4, 'நாலு': 4,
+  'ஐந்து': 5, 'ஐஞ்சு': 5, 'அஞ்சு': 5, 'ஒன்றரை': 1.5, 'ஒன்னரை': 1.5,
+  'ஒன்': 1, 'டூ': 2, 'த்ரீ': 3, 'ஃபோர்': 4, 'ஃபைவ்': 5
+};
+
+const fractionWords = {
+  'அரை': 0.5, 'ஹாஃப்': 0.5, 'half': 0.5,
+  'கால்': 0.25, 'quarter': 0.25,
+  'முக்கால்': 0.75
+};
+
+const unitMap = {
+  // Tamil
+  'கிலோ': 'kg', 'கிலோஸ்': 'kg',
+  'கிராம்': 'g', 'கிராம்ஸ்': 'g',
+  'லிட்டர்': 'liter', 'எம்எல்': 'ml',
+  'பாக்கெட்': 'pkt', 'பாக்கட்': 'pkt', 'பாக்கெட்ஸ்': 'pkt',
+  'பீஸ்': 'pcs', 'பீஸஸ்': 'pcs', 'எண்': 'pcs',
+  // English
+  'kg': 'kg', 'kgs': 'kg', 'kilo': 'kg', 'kilogram': 'kg', 'kilograms': 'kg',
+  'g': 'g', 'gram': 'g', 'grams': 'g',
+  'liter': 'liter', 'litre': 'liter', 'liters': 'liter', 'litres': 'liter', 'l': 'liter',
+  'ml': 'ml', 'milliliter': 'ml', 'millilitre': 'ml',
+  'pcs': 'pcs', 'piece': 'pcs', 'pieces': 'pcs', 'nos': 'pcs', 'number': 'pcs',
+  'packet': 'pkt', 'pack': 'pkt', 'pkt': 'pkt',
+};
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+function isWholeWordMatch(text, query) {
+  if (!text || !query) return false;
+  let index = text.indexOf(query);
+  while (index !== -1) {
+    const before = index === 0 || text[index - 1] === ' ';
+    const after = index + query.length === text.length || text[index + query.length] === ' ';
+    if (before && after) return true;
+    index = text.indexOf(query, index + 1);
+  }
+  return false;
+}
+
 // Simple Thanglish to Tamil mapping for search
 const thanglishMap = {
   'vella': 'வெள்ளை',
@@ -93,7 +135,11 @@ function splitMultipleItems(text) {
     if (isUnit) {
       // Look ahead: if next word is NOT a unit/number, this is likely the end of the item
       const nextWord = words[i + 1];
-      const isNextNotNoise = nextWord && !units.includes(nextWord) && !/^\d+/.test(nextWord);
+      const isNumberWord = tamilNumbers[nextWord] || fractionWords[nextWord];
+      const isNextNotNoise = nextWord &&
+        !units.includes(nextWord) &&
+        !/^\d+/.test(nextWord) &&
+        !isNumberWord;
 
       if (isNextNotNoise || i === words.length - 1) {
         segments.push(currentSegment.join(' '));
@@ -111,32 +157,6 @@ function splitMultipleItems(text) {
 }
 
 function parseInput(text) {
-  const tamilNumbers = {
-    'ஒரு': 1, 'ஒன்னு': 1, 'ரெண்டு': 2, 'இரண்டு': 2,
-    'மூன்று': 3, 'மூணு': 3, 'நான்கு': 4, 'நாலு': 4,
-    'ஐந்து': 5, 'ஐஞ்சு': 5
-  };
-  const fractionWords = {
-    'அரை': 0.5, 'ஹாஃப்': 0.5, 'half': 0.5,
-    'கால்': 0.25, 'quarter': 0.25,
-    'முக்கால்': 0.75
-  };
-  const unitMap = {
-    // Tamil
-    'கிலோ': 'kg', 'கிலோஸ்': 'kg',
-    'கிராம்': 'g', 'கிராம்ஸ்': 'g',
-    'லிட்டர்': 'liter', 'எம்எல்': 'ml',
-    'பாக்கெட்': 'pkt', 'பாக்கட்': 'pkt', 'பாக்கெட்ஸ்': 'pkt',
-    'பீஸ்': 'pcs', 'பீஸஸ்': 'pcs', 'எண்': 'pcs',
-    // English
-    'kg': 'kg', 'kgs': 'kg', 'kilo': 'kg', 'kilogram': 'kg', 'kilograms': 'kg',
-    'g': 'g', 'gram': 'g', 'grams': 'g',
-    'liter': 'liter', 'litre': 'liter', 'liters': 'liter', 'litres': 'liter', 'l': 'liter',
-    'ml': 'ml', 'milliliter': 'ml', 'millilitre': 'ml',
-    'pcs': 'pcs', 'piece': 'pcs', 'pieces': 'pcs', 'nos': 'pcs', 'number': 'pcs',
-    'packet': 'pkt', 'pack': 'pkt', 'pkt': 'pkt',
-  };
-
   // Phonetic suffixes to ignore (common voice input artifacts when used as stand-alone words)
   const phoneticSuffixes = ['ச்', 'க்', 'ப்', 'த்', 'இச்', 'இச்ச்', 'ஆ', 'ஏ', 'ich', 'ichi', 's', 'z'];
 
@@ -325,6 +345,23 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
   const recognitionRef = useRef(null);
   const masterProductsRef = useRef([]);
   const processVoiceRef = useRef(null);
+  const listeningTargetRef = useRef('billing');
+
+  // Unified voice result handler to avoid stale closures
+  const onVoiceResult = (text) => {
+    const target = listeningTargetRef.current;
+    if (target === 'manual') {
+      setSearchQuery(text);
+      performSearch(text);
+    } else if (target === 'newProduct') {
+      setNewProduct(p => ({ ...p, name: text }));
+    } else {
+      setTranscript(text);
+      processVoiceRef.current?.(text);
+    }
+  };
+  const onVoiceResultRef = useRef(onVoiceResult);
+  onVoiceResultRef.current = onVoiceResult;
 
   useEffect(() => {
     loadProducts();
@@ -339,14 +376,14 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
         setIsListening(false);
       };
       recognition.onresult = (event) => {
-        const text = event.results[0][0].transcript;
-        if (listeningTarget === 'manual') {
-          setSearchQuery(text);
-          performSearch(text);
-        } else {
-          setTranscript(text);
-          processVoiceRef.current?.(text);
-        }
+        let text = event.results[0][0].transcript;
+        // Immediate cleaning of shorthands in raw text
+        text = text.replace(/(\d+)\s*கு(\s|$)/g, '$1 கிராம்$2')
+          .replace(/(\d+)\s*ச்(\s|$)/g, '$1 கிலோ$2')
+          .replace(/(\d+)\s*கு$/g, '$1 கிராம்')
+          .replace(/(\d+)\s*ச்$/g, '$1 கிலோ');
+
+        onVoiceResultRef.current?.(text);
       };
       recognitionRef.current = recognition;
     }
@@ -399,7 +436,30 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
       p.name.toLowerCase().includes(rawQ) ||
       p.name.toLowerCase().includes(q) ||
       (p.barcode && p.barcode.includes(rawQ))
-    ).slice(0, 8);
+    ).sort((a, b) => {
+      const aName = a.name.toLowerCase();
+      const bName = b.name.toLowerCase();
+      
+      // Exact Match
+      const aExact = aName === rawQ || aName === q;
+      const bExact = bName === rawQ || bName === q;
+      if (aExact && !bExact) return -1;
+      if (!aExact && bExact) return 1;
+
+      // Whole Word Start
+      const aWholeWord = aName.startsWith(rawQ + ' ') || aName.startsWith(q + ' ');
+      const bWholeWord = bName.startsWith(rawQ + ' ') || bName.startsWith(q + ' ');
+      if (aWholeWord && !bWholeWord) return -1;
+      if (!aWholeWord && bWholeWord) return 1;
+
+      // Starts With
+      const aStarts = aName.startsWith(rawQ) || aName.startsWith(q);
+      const bStarts = bName.startsWith(rawQ) || bName.startsWith(q);
+      if (aStarts && !bStarts) return -1;
+      if (!aStarts && bStarts) return 1;
+
+      return 0;
+    }).slice(0, 8);
     setSearchSuggestions(suggestions);
     setShowSuggestions(true);
   };
@@ -432,13 +492,18 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
       // 1. Packet/Size Match (e.g. "Milagu 100")
       let matched = null;
       if (unit === 'pkt' || unit === 'pcs') {
-        matched = products.find(p => {
-          const n = p.name.toLowerCase();
-          // Match if name contains the query (e.g. "Milagu 100g" contains "milagu 100")
-          // or if the query contains the name
-          return n.includes(query) || query.includes(n);
-        });
+        // Find best match: prioritize absolute exact match first
+        matched = products.find(p => p.name.toLowerCase().trim() === query);
 
+        // Then prioritize whole word match
+        if (!matched) {
+          matched = products.find(p => {
+            const n = p.name.toLowerCase();
+            return isWholeWordMatch(n, query);
+          });
+        }
+
+        // (Broad fallback removed to prevent false positives like சீரகம் matching பெருஞ்சீரகம்)
         if (matched) {
           addItemToInvoice(matched, quantity); // Add 'quantity' number of packets
           return;
@@ -448,11 +513,23 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
       // 2. Generic Weight Match (g/ml)
       if (unit === 'g' || unit === 'ml') {
         const packetPattern = `${quantity}${unit}`; // e.g. "100g"
+        
+        // Prioritize exact match with packet pattern
         matched = products.find(p => {
           const n = p.name.toLowerCase();
-          return (n.includes(query) || query.includes(n)) && n.includes(packetPattern);
+          return n === query && n.includes(packetPattern);
         });
 
+        // Then prioritize whole word match with packet pattern
+        if (!matched) {
+          matched = products.find(p => {
+            const n = p.name.toLowerCase();
+            const isWholeWord = isWholeWordMatch(n, query);
+            return isWholeWord && n.includes(packetPattern);
+          });
+        }
+
+        // (Broad fallback removed to prevent false positives)
         if (matched) {
           addItemToInvoice(matched, 1); // Found specific packet, add 1
           return;
@@ -460,11 +537,18 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
       }
 
       // 3. Bulk Match
-      matched = products.find(p => {
-        const n = p.name.toLowerCase().trim();
-        return n === query || n.includes(query) || query.includes(n) || (p.barcode && p.barcode === baseQuery);
-      });
+      // Prioritize absolute exact match
+      matched = products.find(p => p.name.toLowerCase().trim() === query || (p.barcode && p.barcode === baseQuery));
 
+      // Then prioritize whole word
+      if (!matched) {
+        matched = products.find(p => {
+          const n = p.name.toLowerCase().trim();
+          return isWholeWordMatch(n, query);
+        });
+      }
+
+      // (Broad fallback removed to prevent false positives)
       if (matched) {
         // Scale g/ml to kg/liter for bulk items
         let finalQty = quantity;
@@ -484,6 +568,7 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
     if (isListening) {
       recognitionRef.current?.stop();
     } else {
+      listeningTargetRef.current = target;
       setListeningTarget(target);
       setTranscript('');
       recognitionRef.current?.start();
@@ -522,11 +607,23 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
       let matched = null;
       if (unit === 'g' || unit === 'ml' || unit === 'pkt') {
         const packetPattern = `${quantity}${unit}`;
+        
+        // Prioritize exact match
         matched = products.find(p => {
           const n = p.name.toLowerCase();
-          return (n.includes(query) || query.includes(n)) && n.includes(packetPattern);
+          return n === query && n.includes(packetPattern);
         });
 
+        // Prioritize whole word
+        if (!matched) {
+          matched = products.find(p => {
+            const n = p.name.toLowerCase();
+            const isWholeWord = isWholeWordMatch(n, query);
+            return isWholeWord && n.includes(packetPattern);
+          });
+        }
+
+        // (Broad fallback removed to prevent false positives)
         if (matched) {
           addItemToInvoice(matched, 1);
           return;
@@ -534,11 +631,18 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
       }
 
       // 2. Generic Match
-      matched = products.find(p => {
-        const n = p.name.toLowerCase().trim();
-        return n === query || n.includes(query) || query.includes(n) || (p.barcode && p.barcode === itemText);
-      });
+      // Prioritize exact or barcode
+      matched = products.find(p => p.name.toLowerCase().trim() === query || (p.barcode && p.barcode === itemText));
 
+      // Prioritize whole word
+      if (!matched) {
+        matched = products.find(p => {
+          const n = p.name.toLowerCase().trim();
+          return isWholeWordMatch(n, query);
+        });
+      }
+
+      // (Broad fallback removed to prevent false positives)
       if (matched) {
         let finalQty = quantity;
         if (unit === 'g' || unit === 'ml') finalQty = quantity / 1000;
@@ -700,7 +804,7 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
                     }}
                     title="Voice Search"
                   >
-                    {listeningTarget === 'manual' && isListening ? '🛑' : '🎤'}
+                    {listeningTarget === 'manual' && isListening ? '🛑' : '🎙️'}
                   </button>
                 </div>
                 {/* Live suggestions dropdown */}
@@ -907,13 +1011,25 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
             <form onSubmit={handleAddNewProductSubmit}>
               <div style={{ marginBottom: '1rem' }}>
                 <label>Product Name (English / தமிழ்)</label>
-                <input
-                  className="input"
-                  value={newProduct.name}
-                  onChange={e => setNewProduct(p => ({ ...p, name: e.target.value }))}
-                  placeholder="e.g. White Gram 1kg"
-                  required
-                />
+                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                  <input
+                    className="input"
+                    value={newProduct.name}
+                    onChange={e => setNewProduct(p => ({ ...p, name: e.target.value }))}
+                    placeholder="e.g. White Gram 1kg"
+                    required
+                    style={{ flex: 1 }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => toggleListen('newProduct')}
+                    className={isListening && listeningTarget === 'newProduct' ? 'btn-danger' : 'btn-secondary'}
+                    style={{ padding: '0.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '8px', minWidth: '42px' }}
+                    title="Voice Input"
+                  >
+                    {isListening && listeningTarget === 'newProduct' ? '🛑' : '🎙️'}
+                  </button>
+                </div>
               </div>
               <div style={{ marginBottom: '1rem' }}>
                 <label>Price (₹)</label>

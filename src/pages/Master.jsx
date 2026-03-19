@@ -11,6 +11,19 @@ export default function Master() {
   const [isListening, setIsListening] = useState(false);
   const [listeningTarget, setListeningTarget] = useState(null); // 'search' or 'name'
   const recognitionRef = useRef(null);
+  const listeningTargetRef = useRef(null);
+
+  // Unified voice result handler to avoid stale closures
+  const onVoiceResult = (text) => {
+    const target = listeningTargetRef.current;
+    if (target === 'search') {
+      setSearchFilter(text);
+    } else if (target === 'name') {
+      setFormData(prev => ({ ...prev, name: text }));
+    }
+  };
+  const onVoiceResultRef = useRef(onVoiceResult);
+  onVoiceResultRef.current = onVoiceResult;
 
   useEffect(() => {
     if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
@@ -32,21 +45,17 @@ export default function Master() {
 
       recognition.onresult = (event) => {
         const transcript = event.results[0][0].transcript;
-        if (listeningTarget === 'search') {
-          setSearchFilter(transcript);
-        } else if (listeningTarget === 'name') {
-          setFormData(prev => ({ ...prev, name: transcript }));
-        }
+        onVoiceResultRef.current?.(transcript);
       };
-
       recognitionRef.current = recognition;
     }
-  }, [listeningTarget]);
+  }, []);
 
   const toggleVoice = (target) => {
     if (isListening) {
       recognitionRef.current?.stop();
     } else {
+      listeningTargetRef.current = target;
       setListeningTarget(target);
       recognitionRef.current?.start();
     }
@@ -168,7 +177,7 @@ export default function Master() {
                   }}
                   title="Voice Input"
                 >
-                  {listeningTarget === 'name' ? '🛑' : '🎤'}
+                  {listeningTarget === 'name' ? '🛑' : '🎙️'}
                 </button>
               </div>
             </div>
@@ -262,7 +271,7 @@ export default function Master() {
                 }}
                 title="Voice Search"
               >
-                {listeningTarget === 'search' ? '🛑' : '🎤'}
+                {listeningTarget === 'search' ? '🛑' : '🎙️'}
               </button>
             </div>
           </div>

@@ -1,0 +1,14 @@
+﻿--- Verification of Fix ---
+Query: "α«Üα»Çα«░α«òα««α»ì 100 α«òα«┐α«░α«╛α««α»ì"
+Expected: "α«Üα»Çα«░α«òα««α»ì 100 α«òα«┐α«░α«╛α««α»ì" (exact)
+Actual: α«Üα»Çα«░α«òα««α»ì 100 α«òα«┐α«░α«╛α««α»ì (exact)
+
+Query: "α«Üα»Çα«░α«òα««α»ì"
+Expected: "α«Üα»Çα«░α«òα««α»ì 100 α«òα«┐α«░α«╛α««α»ì" (whole-word)
+Actual: α«Üα»Çα«░α«òα««α»ì 100 α«òα«┐α«░α«╛α««α»ì (whole-word)
+
+Query: "α«Üα»Çα«░α«òα««α»ì" (with only "α«¬α»åα«░α»üα«₧α»ìα«Üα»Çα«░α«òα««α»ì" in DB)
+Expected: NONE
+Actual: NONE
+
+VERIFICATION SUCCESSFUL: Strict matching works as expected.
