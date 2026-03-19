@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { db } from '../services/db';
 
-const emptyForm = { name: '', price: '', barcode: '', sgst: '', cgst: '' };
+const emptyForm = { name: '', price: '', barcode: '' };
 
 export default function Master() {
   const [products, setProducts] = useState([]);
@@ -9,7 +9,8 @@ export default function Master() {
   const [editingId, setEditingId] = useState(null); // null = adding new, id = editing
   const [searchFilter, setSearchFilter] = useState('');
   const [isListening, setIsListening] = useState(false);
-  const [listeningTarget, setListeningTarget] = useState(null); // 'search' or 'name'
+  const [listeningTarget, setListeningTarget] = useState(null); // 'search', 'name', 'priceUpdateSearch', 'priceUpdateValue'
+  const [priceUpdateTarget, setPriceUpdateTarget] = useState(null); // The product being updated
   const recognitionRef = useRef(null);
   const listeningTargetRef = useRef(null);
 
@@ -20,6 +21,10 @@ export default function Master() {
       setSearchFilter(text);
     } else if (target === 'name') {
       setFormData(prev => ({ ...prev, name: text }));
+    } else if (target === 'priceUpdateSearch') {
+      handleVoicePriceSearch(text);
+    } else if (target === 'priceUpdateValue' || target === 'price') {
+      handleVoicePriceUpdate(text);
     }
   };
   const onVoiceResultRef = useRef(onVoiceResult);
@@ -76,14 +81,22 @@ export default function Master() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.name || !formData.price) return;
+    
+    // Duplicate Check
+    const isDuplicate = products.some(p => 
+      p.id !== editingId && 
+      p.name.toLowerCase().trim() === formData.name.toLowerCase().trim()
+    );
+    if (isDuplicate) {
+      alert(`Product "${formData.name.trim()}" already exists in Master!`);
+      return;
+    }
 
     if (editingId) {
       await db.updateProduct(editingId, {
         name: formData.name,
         price: parseFloat(formData.price) || 0,
         barcode: formData.barcode,
-        sgst: parseFloat(formData.sgst) || 0,
-        cgst: parseFloat(formData.cgst) || 0,
       });
       setEditingId(null);
     } else {
@@ -91,8 +104,6 @@ export default function Master() {
         name: formData.name,
         price: parseFloat(formData.price) || 0,
         barcode: formData.barcode,
-        sgst: parseFloat(formData.sgst) || 0,
-        cgst: parseFloat(formData.cgst) || 0,
       });
     }
 
@@ -106,8 +117,6 @@ export default function Master() {
       name: product.name,
       price: String(product.price),
       barcode: product.barcode || '',
-      sgst: String(product.sgst || ''),
-      cgst: String(product.cgst || ''),
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -128,6 +137,48 @@ export default function Master() {
     }
   };
 
+  const handleVoicePriceSearch = (text) => {
+    const q = text.toLowerCase().trim();
+    const matched = products.find(p => p.name.toLowerCase().includes(q));
+    if (matched) {
+      setPriceUpdateTarget(matched);
+      // Explicitly set target and wait for current session to end if any
+      setListeningTarget('priceUpdateValue');
+      listeningTargetRef.current = 'priceUpdateValue';
+
+      // Delay start to ensure the 'search' session has fully stopped
+      setTimeout(() => {
+        if (recognitionRef.current) {
+          try {
+            recognitionRef.current.start();
+          } catch (e) {
+            // Already started or busy, ignore
+          }
+        }
+      }, 1000);
+    } else {
+      alert(`Product "${text}" not found.`);
+    }
+  };
+
+  const handleVoicePriceUpdate = async (text) => {
+    const val = text.replace(/[^0-9.]/g, '');
+    const newPrice = parseFloat(val);
+    if (!isNaN(newPrice)) {
+      if (priceUpdateTarget) {
+        await db.updateProduct(priceUpdateTarget.id, { price: newPrice });
+        alert(`Updated ${priceUpdateTarget.name} price to ₹${newPrice}`);
+        setPriceUpdateTarget(null);
+        setListeningTarget(null);
+        loadProducts();
+      } else {
+        setFormData(prev => ({ ...prev, price: String(newPrice) }));
+      }
+    } else {
+      alert(`Invalid price: "${text}"`);
+    }
+  };
+
   const filteredProducts = products.filter(p =>
     p.name.toLowerCase().includes(searchFilter.toLowerCase()) ||
     (p.barcode && p.barcode.includes(searchFilter))
@@ -135,10 +186,58 @@ export default function Master() {
 
   return (
     <div style={{ padding: '2rem', height: '100%', display: 'flex', flexDirection: 'column' }}>
-      {/* Header */}
       <header style={{ marginBottom: '2rem', flexShrink: 0 }}>
-        <h2 className="header-title">Product Master</h2>
-        <p style={{ color: 'var(--text-secondary)', margin: '0.5rem 0' }}>Manage store inventory, prices, and taxes</p>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <div>
+            <h2 className="header-title">Product Master</h2>
+            <p style={{ color: 'var(--text-secondary)', margin: '0.5rem 0' }}>Manage store inventory and prices</p>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.5rem' }}>
+            <button
+              onClick={() => toggleVoice('priceUpdateSearch')}
+              className={listeningTarget?.startsWith('priceUpdate') ? 'btn-danger' : 'btn-primary'}
+              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.75rem 1.5rem' }}
+            >
+              {listeningTarget?.startsWith('priceUpdate') ? '🛑 Stop Update' : '🎙️ Voice Price Update'}
+            </button>
+            {priceUpdateTarget && (
+              <div style={{
+                background: 'rgba(99,102,241,0.1)', border: '1px solid var(--accent-primary)',
+                padding: '0.5rem 1rem', borderRadius: '8px', fontSize: '0.9rem', color: 'var(--text-primary)'
+              }}>
+                Updating: <strong>{priceUpdateTarget.name}</strong> <br />
+                Current Price: <strong>₹{priceUpdateTarget.price}</strong> <br />
+                <div style={{ marginTop: '0.5rem', display: 'flex', gap: '0.5rem' }}>
+                  <input
+                    type="number"
+                    className="input"
+                    style={{ width: '100px', margin: 0, padding: '0.3rem' }}
+                    placeholder="New Price"
+                    autoFocus
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        handleVoicePriceUpdate(e.target.value);
+                        e.target.value = '';
+                        setPriceUpdateTarget(null);
+                      }
+                    }}
+                  />
+                  <button
+                    onClick={() => setPriceUpdateTarget(null)}
+                    style={{ background: 'transparent', border: 'none', color: 'var(--text-tertiary)', cursor: 'pointer' }}
+                  >
+                    ✕
+                  </button>
+                </div>
+                {listeningTarget === 'priceUpdateValue' && isListening && (
+                  <div style={{ color: 'var(--accent-primary)', fontWeight: 600, marginTop: '0.3rem' }}>
+                    🎤 Speak new price now...
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
       </header>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(300px, 380px) 1fr', gap: '2rem', alignItems: 'start', flex: 1, overflow: 'hidden' }}>
@@ -183,16 +282,38 @@ export default function Master() {
             </div>
             <div>
               <label>Price (₹)</label>
-              <input
-                className="input"
-                type="number"
-                step="0.01"
-                name="price"
-                value={formData.price}
-                onChange={handleChange}
-                placeholder="0.00"
-                required
-              />
+              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                <input
+                  className="input"
+                  type="number"
+                  step="0.01"
+                  name="price"
+                  value={formData.price}
+                  onChange={handleChange}
+                  placeholder="0.00"
+                  required
+                  style={{ flex: 1 }}
+                />
+                <button
+                  type="button"
+                  onClick={() => toggleVoice('price')}
+                  style={{
+                    padding: '0.6rem',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border-color)',
+                    background: listeningTarget === 'price' ? 'var(--accent-red)' : 'var(--bg-secondary)',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    transition: 'all 0.2s',
+                    minWidth: '42px'
+                  }}
+                  title="Voice Price Input"
+                >
+                  {listeningTarget === 'price' ? '🛑' : '🎙️'}
+                </button>
+              </div>
             </div>
             <div>
               <label>Barcode / QR Code</label>
@@ -204,32 +325,7 @@ export default function Master() {
                 placeholder="Scan or type barcode"
               />
             </div>
-            <div style={{ display: 'flex', gap: '1rem' }}>
-              <div style={{ flex: 1 }}>
-                <label>SGST (%)</label>
-                <input
-                  className="input"
-                  type="number"
-                  step="0.1"
-                  name="sgst"
-                  value={formData.sgst}
-                  onChange={handleChange}
-                  placeholder="0"
-                />
-              </div>
-              <div style={{ flex: 1 }}>
-                <label>CGST (%)</label>
-                <input
-                  className="input"
-                  type="number"
-                  step="0.1"
-                  name="cgst"
-                  value={formData.cgst}
-                  onChange={handleChange}
-                  placeholder="0"
-                />
-              </div>
-            </div>
+            {/* GST Fields Removed */}
             <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem' }}>
               <button type="submit" className="btn-primary" style={{ flex: 1 }}>
                 {editingId ? '✔ Update Product' : '💾 Save Product'}
@@ -282,8 +378,6 @@ export default function Master() {
                 <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border-color)' }}>
                   <th style={{ padding: '0.75rem', color: 'var(--text-secondary)' }}>Name</th>
                   <th style={{ padding: '0.75rem', color: 'var(--text-secondary)' }}>Price</th>
-                  <th style={{ padding: '0.75rem', color: 'var(--text-secondary)' }}>SGST</th>
-                  <th style={{ padding: '0.75rem', color: 'var(--text-secondary)' }}>CGST</th>
                   <th style={{ padding: '0.75rem', color: 'var(--text-secondary)' }}>Barcode</th>
                   <th style={{ padding: '0.75rem', color: 'var(--text-secondary)', textAlign: 'center' }}>Actions</th>
                 </tr>
@@ -307,8 +401,6 @@ export default function Master() {
                     >
                       <td style={{ padding: '0.75rem', fontWeight: 500 }}>{product.name}</td>
                       <td style={{ padding: '0.75rem' }}>₹{product.price.toFixed(2)}</td>
-                      <td style={{ padding: '0.75rem', color: 'var(--text-secondary)' }}>{product.sgst || 0}%</td>
-                      <td style={{ padding: '0.75rem', color: 'var(--text-secondary)' }}>{product.cgst || 0}%</td>
                       <td style={{ padding: '0.75rem', color: 'var(--text-tertiary)', fontSize: '0.85rem' }}>{product.barcode || '—'}</td>
                       <td style={{ padding: '0.75rem', textAlign: 'center', display: 'flex', gap: '0.5rem', justifyContent: 'center' }}>
                         <button

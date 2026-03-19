@@ -336,7 +336,7 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
 
   // Quick-add product modal
   const [showModal, setShowModal] = useState(false);
-  const [newProduct, setNewProduct] = useState({ name: '', price: '', sgst: '', cgst: '' });
+  const [newProduct, setNewProduct] = useState({ name: '', price: '' });
 
   // Inline quantity editing
   const [editingQty, setEditingQty] = useState(null); // item.id
@@ -355,6 +355,9 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
       performSearch(text);
     } else if (target === 'newProduct') {
       setNewProduct(p => ({ ...p, name: text }));
+    } else if (target === 'newProductPrice') {
+      const price = text.replace(/[^0-9.]/g, '');
+      if (price) setNewProduct(p => ({ ...p, price }));
     } else {
       setTranscript(text);
       processVoiceRef.current?.(text);
@@ -557,7 +560,7 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
       } else {
         // If still no match, show modal for the last item (or collect all?)
         // For now, just show modal for the first unknown
-        setNewProduct({ name: searchName || itemText, price: '', sgst: '', cgst: '' });
+        setNewProduct({ name: searchName || itemText, price: '' });
         setShowModal(true);
       }
     });
@@ -648,7 +651,7 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
         if (unit === 'g' || unit === 'ml') finalQty = quantity / 1000;
         addItemToInvoice(matched, finalQty);
       } else {
-        setNewProduct({ name: searchName || itemText, price: '', sgst: '', cgst: '' });
+        setNewProduct({ name: searchName || itemText, price: '' });
         setShowModal(true);
       }
     });
@@ -682,12 +685,19 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
     e.preventDefault();
     if (!newProduct.name || !newProduct.price) return;
 
+    // Duplicate Check
+    const isDuplicate = masterProducts.some(p => 
+      p.name.toLowerCase().trim() === newProduct.name.toLowerCase().trim()
+    );
+    if (isDuplicate) {
+      alert(`Product "${newProduct.name.trim()}" already exists! Please search and add it.`);
+      return;
+    }
+
     const saved = await db.addProduct({
       name: newProduct.name,
       price: parseFloat(newProduct.price) || 0,
       barcode: '',
-      sgst: parseFloat(newProduct.sgst) || 0,
-      cgst: parseFloat(newProduct.cgst) || 0,
     });
     const freshProducts = await loadProducts();
     // find the saved product in fresh list
@@ -699,8 +709,7 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
 
   // Calculations
   const grandTotal = invoiceItems.reduce((sum, item) => {
-    const base = item.product.price * item.quantity;
-    return sum + base + base * ((item.product.sgst + item.product.cgst) / 100);
+    return sum + (item.product.price * item.quantity);
   }, 0);
   const cashGivenAmount = parseFloat(cashGiven) || 0;
   const balance = cashGivenAmount - grandTotal;
@@ -874,7 +883,7 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
           <div className="card invoice-card" style={{ padding: '2rem', background: '#fff', color: '#000', minHeight: '100%' }}>
             <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
               <h1 style={{ margin: 0, fontSize: '1.8rem', fontWeight: 700, color: '#111' }}>ANNAMALAI MALIGAI </h1>
-              <p style={{ margin: '0.2rem 0', color: '#555', fontSize: '0.9rem' }}>GSTIN: 33BPAPS2475H1ZV | Ph: +91 9944009490</p>
+              <p style={{ margin: '0.2rem 0', color: '#555', fontSize: '0.9rem' }}>Ph: +91 9944009490</p>
               <hr style={{ margin: '1rem 0', borderColor: '#eee' }} />
             </div>
 
@@ -884,7 +893,6 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
                   <th style={{ padding: '0.75rem 0', width: '35%' }}>Item Name</th>
                   <th style={{ padding: '0.75rem 0', textAlign: 'center', width: '15%' }}>Qty</th>
                   <th style={{ padding: '0.75rem 0', textAlign: 'right' }}>Rate</th>
-                  <th style={{ padding: '0.75rem 0', textAlign: 'right', fontSize: '0.82rem' }}>SGST/CGST</th>
                   <th style={{ padding: '0.75rem 0', textAlign: 'right' }}>Amount</th>
                   <th className="no-print" style={{ padding: '0.75rem 0', width: '60px' }}></th>
                 </tr>
@@ -896,10 +904,7 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
                   </tr>
                 ) : (
                   invoiceItems.map(item => {
-                    const base = item.product.price * item.quantity;
-                    const sgst = item.product.sgst || 0;
-                    const cgst = item.product.cgst || 0;
-                    const total = base + base * ((sgst + cgst) / 100);
+                    const total = item.product.price * item.quantity;
                     return (
                       <tr key={item.id} style={{ borderBottom: '1px solid #eee' }}>
                         <td style={{ padding: '0.75rem 0', fontWeight: 500 }}>
@@ -937,9 +942,6 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
                           <span className="print-only">{item.quantity}</span>
                         </td>
                         <td style={{ padding: '0.75rem 0', textAlign: 'right' }}>₹{item.product.price.toFixed(2)}</td>
-                        <td style={{ padding: '0.75rem 0', textAlign: 'right', fontSize: '0.8rem', color: '#555' }}>
-                          {sgst > 0 || cgst > 0 ? `${sgst}%/${cgst}%` : '—'}
-                        </td>
                         <td style={{ padding: '0.75rem 0', textAlign: 'right', fontWeight: 600 }}>₹{total.toFixed(2)}</td>
                         <td className="no-print" style={{ padding: '0.75rem 0', textAlign: 'center' }}>
                           <button
@@ -957,14 +959,6 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
             {/* Totals */}
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
               <div style={{ width: '300px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0', borderBottom: '1px solid #eee' }}>
-                  <span>Subtotal:</span>
-                  <span>₹{invoiceItems.reduce((s, i) => s + i.product.price * i.quantity, 0).toFixed(2)}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.5rem 0', borderBottom: '2px solid #ddd' }}>
-                  <span>Tax (GST):</span>
-                  <span>₹{invoiceItems.reduce((s, i) => s + i.product.price * i.quantity * ((i.product.sgst + i.product.cgst) / 100), 0).toFixed(2)}</span>
-                </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', padding: '1rem 0', fontSize: '1.2rem', fontWeight: 700 }}>
                   <span>Grand Total:</span>
                   <span style={{ color: '#10b981' }}>₹{grandTotal.toFixed(2)}</span>
@@ -1033,41 +1027,29 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
               </div>
               <div style={{ marginBottom: '1rem' }}>
                 <label>Price (₹)</label>
-                <input
-                  className="input"
-                  type="number"
-                  step="0.01"
-                  value={newProduct.price}
-                  onChange={e => setNewProduct(p => ({ ...p, price: e.target.value }))}
-                  placeholder="0.00"
-                  required
-                />
-              </div>
-              <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem' }}>
-                <div style={{ flex: 1 }}>
-                  <label>SGST (%)</label>
+                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                   <input
                     className="input"
                     type="number"
-                    step="0.1"
-                    value={newProduct.sgst}
-                    onChange={e => setNewProduct(p => ({ ...p, sgst: e.target.value }))}
-                    placeholder="0"
+                    step="0.01"
+                    value={newProduct.price}
+                    onChange={e => setNewProduct(p => ({ ...p, price: e.target.value }))}
+                    placeholder="0.00"
+                    required
+                    style={{ flex: 1 }}
                   />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <label>CGST (%)</label>
-                  <input
-                    className="input"
-                    type="number"
-                    step="0.1"
-                    value={newProduct.cgst}
-                    onChange={e => setNewProduct(p => ({ ...p, cgst: e.target.value }))}
-                    placeholder="0"
-                  />
+                  <button
+                    type="button"
+                    onClick={() => toggleListen('newProductPrice')}
+                    className={isListening && listeningTarget === 'newProductPrice' ? 'btn-danger' : 'btn-secondary'}
+                    style={{ padding: '0.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '8px', minWidth: '42px' }}
+                    title="Voice Price Input"
+                  >
+                    {isListening && listeningTarget === 'newProductPrice' ? '🛑' : '🎙️'}
+                  </button>
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end' }}>
+              <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end', marginTop: '1.5rem' }}>
                 <button
                   type="button"
                   onClick={() => setShowModal(false)}

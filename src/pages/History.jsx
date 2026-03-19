@@ -30,9 +30,7 @@ export default function History() {
           <table style="width: 100%; text-align: left;">
             <tr><th>Item</th><th>Qty</th><th>Total</th></tr>
             ${invoice.items.map(item => {
-      const base = item.product.price * item.quantity;
-      const taxRate = item.product.sgst + item.product.cgst;
-      const total = base + (base * (taxRate / 100));
+      const total = item.product.price * item.quantity;
       return "<tr><td>" + item.product.name + "</td><td>" + item.quantity + "</td><td>₹" + total.toFixed(2) + "</td></tr>";
     }).join('')}
           </table>
