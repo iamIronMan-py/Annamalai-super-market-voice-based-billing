@@ -46,5 +46,11 @@ export const db = {
     invoices.push(newInvoice);
     localStorage.setItem(INVOICE_STORE_KEY, JSON.stringify(invoices));
     return newInvoice;
+  },
+
+  async deleteInvoice(id) {
+    let invoices = await this.getInvoices();
+    invoices = invoices.filter(inv => inv.id !== id);
+    localStorage.setItem(INVOICE_STORE_KEY, JSON.stringify(invoices));
   }
 };

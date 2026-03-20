@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import Sidebar from './components/Sidebar'
 import Billing from './pages/Billing'
 import Master from './pages/Master'
@@ -7,19 +7,39 @@ import './index.css'
 
 function App() {
   const [activePage, setActivePage] = useState('billing')
-
-  // ✅ Invoice state lives here so it persists when switching tabs
   const [invoiceItems, setInvoiceItems] = useState([])
+  const [darkMode, setDarkMode] = useState(() => {
+    const saved = localStorage.getItem('theme')
+    return saved ? saved === 'dark' : true
+  })
+
+  useEffect(() => {
+    localStorage.setItem('theme', darkMode ? 'dark' : 'light')
+    if (darkMode) {
+      document.body.classList.remove('light-theme')
+    } else {
+      document.body.classList.add('light-theme')
+    }
+  }, [darkMode])
+
+  const toggleTheme = () => setDarkMode(!darkMode)
 
   return (
-    <div style={{ display: 'flex', width: '100%', height: '100%' }}>
-      <Sidebar activePage={activePage} setActivePage={setActivePage} />
-      <main style={{ flex: 1, overflowY: 'auto', backgroundColor: 'var(--bg-primary)' }}>
-        {activePage === 'billing' && (
-          <Billing invoiceItems={invoiceItems} setInvoiceItems={setInvoiceItems} />
-        )}
-        {activePage === 'master' && <Master />}
-        {activePage === 'history' && <History />}
+    <div className="app-container">
+      <Sidebar 
+        activePage={activePage} 
+        setActivePage={setActivePage} 
+        darkMode={darkMode} 
+        toggleTheme={toggleTheme} 
+      />
+      <main className="content-area">
+        <div className="fade-in">
+          {activePage === 'billing' && (
+            <Billing invoiceItems={invoiceItems} setInvoiceItems={setInvoiceItems} />
+          )}
+          {activePage === 'master' && <Master />}
+          {activePage === 'history' && <History />}
+        </div>
       </main>
     </div>
   )

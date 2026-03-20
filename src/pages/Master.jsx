@@ -1,10 +1,15 @@
 import { useState, useEffect, useRef } from 'react';
 import { db } from '../services/db';
 import * as XLSX from 'xlsx';
-import Fuse from 'fuse.js';
-import { normalizeQuery, fuzzyMatch, parseInput } from '../utils/parser';
+import { 
+  Plus, Search, Package, Trash2, Edit3, 
+  Upload, Download, Mic, Tag, ArrowLeft, 
+  Scan, CheckCircle, Smartphone, Info, 
+  Filter, Database, Trash, Sparkles, X,
+  FileSpreadsheet
+} from 'lucide-react';
 
-// Brand & Item Mappings for Auto-Tamil Transformation
+// Brand & Item Mappings for Auto-Tamil Transformation (Premium UI)
 const BRAND_MAP = {
   'AACHI': 'ஆச்சி', 'SAKTHI': 'சக்தி', 'AASHIRVAAD': 'ஆசீர்வாத்', 'COLGATE': 'கோல்கேட்',
   'PANTENE': 'பேன்டீன்', 'AJAY': 'அஜய்', 'ALAMU': 'அலமு', 'AGNI': 'அக்னி', 'ABHISHAKA': 'அபிஷேகா',
@@ -30,7 +35,6 @@ const formatImportedName = (rawName) => {
   let name = rawName.toUpperCase().trim();
   let weight = '';
   
-  // Extract Weight/Price Suffix (e.g. -12RS, -50GMS, 1KG, 500G, 1PCS, 1PKT)
   const weightRegex = /[- ](\d+\s*(GMS|G|KG|KGS|ML|MLT|LTR|L|PCS|SAR|RS|SARM|SET|PCS|PKT|PACKET))$/i;
   const match = name.match(weightRegex);
   if (match) {
@@ -38,7 +42,6 @@ const formatImportedName = (rawName) => {
     name = name.replace(weightRegex, '').trim();
   }
 
-  // Handle embedded weights like "THUVARAM PARUPPU 1KG"
   const innerWeightRegex = /(\d+\s*(KG|G|ML|L|LTR))$/i;
   const matchInner = name.match(innerWeightRegex);
   if (matchInner && !weight) {
@@ -46,7 +49,6 @@ const formatImportedName = (rawName) => {
     name = name.replace(innerWeightRegex, '').trim();
   }
 
-  // Translation
   let tamilBrand = '';
   for (const [en, ta] of Object.entries(BRAND_MAP)) {
     if (name.includes(en)) {
@@ -65,7 +67,6 @@ const formatImportedName = (rawName) => {
     }
   }
 
-  // Combine
   const UNIT_CONV = {
     'GMS': 'கிராம்', 'G': 'கிராம்', 'GRAMS': 'கிராம்',
     'KG': 'கிலோ', 'KGS': 'கிலோ', 'KILO': 'கிலோ',
@@ -93,27 +94,26 @@ const emptyForm = { name: '', price: '', barcode: '' };
 export default function Master() {
   const [products, setProducts] = useState([]);
   const [formData, setFormData] = useState(emptyForm);
-  const [editingId, setEditingId] = useState(null); // null = adding new, id = editing
+  const [editingId, setEditingId] = useState(null);
   const [searchFilter, setSearchFilter] = useState('');
   const [isListening, setIsListening] = useState(false);
-  const [listeningTarget, setListeningTarget] = useState(null); // 'search', 'name', 'priceUpdateSearch', 'priceUpdateValue'
-  const [priceUpdateTarget, setPriceUpdateTarget] = useState(null); // The product being updated
+  const [listeningTarget, setListeningTarget] = useState(null);
+  const [priceUpdateTarget, setPriceUpdateTarget] = useState(null);
   const recognitionRef = useRef(null);
   const listeningTargetRef = useRef(null);
 
-  // Unified voice result handler to avoid stale closures
   const onVoiceResult = (text) => {
     const target = listeningTargetRef.current;
     if (target === 'search') {
       setSearchFilter(text);
     } else if (target === 'name') {
       setFormData(prev => ({ ...prev, name: text }));
-    } else if (target === 'priceUpdateSearch') {
-      handleVoicePriceSearch(text);
     } else if (target === 'priceUpdateValue' || target === 'price') {
-      handleVoicePriceUpdate(text);
+      const val = text.replace(/[^0-9.]/g, '');
+      if (val) setFormData(prev => ({ ...prev, price: val }));
     }
   };
+
   const onVoiceResultRef = useRef(onVoiceResult);
   onVoiceResultRef.current = onVoiceResult;
 
@@ -124,73 +124,35 @@ export default function Master() {
       recognition.continuous = false;
       recognition.interimResults = false;
       recognition.lang = 'ta-IN';
-
       recognition.onstart = () => setIsListening(true);
-      recognition.onend = () => {
-        setIsListening(false);
-        setListeningTarget(null);
-      };
-      recognition.onerror = () => {
-        setIsListening(false);
-        setListeningTarget(null);
-      };
-
+      recognition.onend = () => setIsListening(false);
       recognition.onresult = (event) => {
-        const transcript = event.results[0][0].transcript;
-        onVoiceResultRef.current?.(transcript);
+        onVoiceResultRef.current?.(event.results[0][0].transcript);
       };
       recognitionRef.current = recognition;
     }
+    loadProducts();
   }, []);
-
-  const toggleVoice = (target) => {
-    if (isListening) {
-      recognitionRef.current?.stop();
-    } else {
-      listeningTargetRef.current = target;
-      setListeningTarget(target);
-      recognitionRef.current?.start();
-    }
-  };
-
-  useEffect(() => { loadProducts(); }, []);
 
   const loadProducts = async () => {
     const data = await db.getProducts();
     setProducts(data);
   };
 
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.name || !formData.price) return;
     
-    // Duplicate Check
-    const isDuplicate = products.some(p => 
-      p.id !== editingId && 
-      p.name.toLowerCase().trim() === formData.name.toLowerCase().trim()
-    );
-    if (isDuplicate) {
-      alert(`Product "${formData.name.trim()}" already exists in Master!`);
-      return;
-    }
-
     if (editingId) {
       await db.updateProduct(editingId, {
-        name: formData.name,
-        price: parseFloat(formData.price) || 0,
-        barcode: formData.barcode,
+        ...formData,
+        price: parseFloat(formData.price) || 0
       });
       setEditingId(null);
     } else {
       await db.addProduct({
-        name: formData.name,
-        price: parseFloat(formData.price) || 0,
-        barcode: formData.barcode,
+        ...formData,
+        price: parseFloat(formData.price) || 0
       });
     }
 
@@ -198,422 +160,275 @@ export default function Master() {
     loadProducts();
   };
 
-  const handleEdit = (product) => {
-    setEditingId(product.id);
-    setFormData({
-      name: product.name,
-      price: String(product.price),
-      barcode: product.barcode || '',
-    });
+  const handleEdit = (p) => {
+    setEditingId(p.id);
+    setFormData({ name: p.name, price: String(p.price), barcode: p.barcode || '' });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleCancelEdit = () => {
-    setEditingId(null);
-    setFormData(emptyForm);
-  };
-
   const handleDelete = async (id) => {
-    if (window.confirm('Are you sure you want to delete this product?')) {
+    if (window.confirm('Delete product?')) {
       await db.deleteProduct(id);
-      if (editingId === id) {
-        setEditingId(null);
-        setFormData(emptyForm);
-      }
       loadProducts();
-    }
-  };
-
-  const handleVoicePriceSearch = (text) => {
-    const q = text.toLowerCase().trim();
-    const matched = products.find(p => p.name.toLowerCase().includes(q));
-    if (matched) {
-      setPriceUpdateTarget(matched);
-      // Explicitly set target and wait for current session to end if any
-      setListeningTarget('priceUpdateValue');
-      listeningTargetRef.current = 'priceUpdateValue';
-
-      // Delay start to ensure the 'search' session has fully stopped
-      setTimeout(() => {
-        if (recognitionRef.current) {
-          try {
-            recognitionRef.current.start();
-          } catch (e) {
-            // Already started or busy, ignore
-          }
-        }
-      }, 1000);
-    } else {
-      alert(`Product "${text}" not found.`);
-    }
-  };
-
-  const handleVoicePriceUpdate = async (text) => {
-    const val = text.replace(/[^0-9.]/g, '');
-    const newPrice = parseFloat(val);
-    if (!isNaN(newPrice)) {
-      if (priceUpdateTarget) {
-        await db.updateProduct(priceUpdateTarget.id, { price: newPrice });
-        alert(`Updated ${priceUpdateTarget.name} price to ₹${newPrice}`);
-        setPriceUpdateTarget(null);
-        setListeningTarget(null);
-        loadProducts();
-      } else {
-        setFormData(prev => ({ ...prev, price: String(newPrice) }));
-      }
-    } else {
-      alert(`Invalid price: "${text}"`);
     }
   };
 
   const handleImportExcel = (e) => {
     const file = e.target.files[0];
     if (!file) return;
-
     const reader = new FileReader();
     reader.onload = async (evt) => {
       const bstr = evt.target.result;
       const wb = XLSX.read(bstr, { type: 'binary' });
-      const wsname = wb.SheetNames[0];
-      const ws = wb.Sheets[wsname];
+      const ws = wb.Sheets[wb.SheetNames[0]];
       const data = XLSX.utils.sheet_to_json(ws, { header: 1 });
-
-      let addedCount = 0;
-      let skippedCount = 0;
-
-      for (let i = 0; i < data.length; i++) {
-        const row = data[i];
-        if (row.length < 2) continue;
-
-        const rawName = String(row[0] || '').trim();
-        const price = parseFloat(row[1]) || 0;
-
-        if (!rawName) continue;
-
-        const formattedName = formatImportedName(rawName);
-
-        // Check for duplicates
-        const isDuplicate = products.some(p => p.name.toLowerCase().trim() === formattedName.toLowerCase().trim());
-        if (isDuplicate) {
-          skippedCount++;
-          continue;
-        }
-
-        await db.addProduct({
-          name: formattedName,
-          price: price,
-          barcode: '',
-        });
-        addedCount++;
+      for (const row of data) {
+         if (row.length < 2) continue;
+         const name = formatImportedName(String(row[0]));
+         await db.addProduct({ name, price: parseFloat(row[1]) || 0, barcode: '' });
       }
-
-      alert(`Import Complete!\nAdded: ${addedCount}\nSkipped: ${skippedCount} duplicates.`);
+      alert('Import Complete!');
       loadProducts();
-      e.target.value = null; // Reset input
     };
     reader.readAsBinaryString(file);
   };
 
-  const downloadTemplate = () => {
-    const csvContent = "data:text/csv;charset=utf-8,Product Name,Price\nAACHI BIRYANI MASALA-12RS,12.00\nAASHIRVAAD ATTA-1KGS,329.00\n";
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", "product_import_template.csv");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
   const filteredProducts = products.filter(p => {
-    const q = searchFilter.toLowerCase().trim();
-    if (!q) return true;
-    
-    // Check barcode/QR first
-    if (p.barcode && p.barcode.includes(q)) return true;
-    
-    const name = p.name.toLowerCase();
-    const qWords = q.split(/\s+/).filter(w => w.length > 0);
-    
-    // Fuzzy check: All query words present in any order
-    if (qWords.length > 0 && qWords.every(word => name.includes(word))) return true;
-
-    // Check individual parts (Tamil and English)
-    const bracketMatch = p.name.match(/\(([^)]+)\)/);
-    if (bracketMatch) {
-      const englishPart = bracketMatch[1].toLowerCase();
-      if (englishPart.includes(q)) return true;
-      if (qWords.length > 0 && qWords.every(word => englishPart.includes(word))) return true;
-    }
-    
-    // Check Tamil part (before brackets)
-    const tamilPart = p.name.split('(')[0].toLowerCase();
-    if (tamilPart.includes(q)) return true;
-    if (qWords.length > 0 && qWords.every(word => tamilPart.includes(word))) return true;
-
-    return false;
+    const q = searchFilter.toLowerCase();
+    return p.name.toLowerCase().includes(q) || (p.barcode && p.barcode.includes(q));
   });
 
+  const toggleVoice = (target) => {
+     listeningTargetRef.current = target;
+     setListeningTarget(target);
+     recognitionRef.current?.start();
+  };
+
   return (
-    <div style={{ padding: '2rem', height: '100%', display: 'flex', flexDirection: 'column' }}>
-      <header style={{ marginBottom: '2rem', flexShrink: 0 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <div>
-            <h2 className="header-title">Product Master</h2>
-            <p style={{ color: 'var(--text-secondary)', margin: '0.5rem 0' }}>Manage store inventory and prices</p>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.5rem' }}>
-            <button
-              onClick={() => toggleVoice('priceUpdateSearch')}
-              className={listeningTarget?.startsWith('priceUpdate') ? 'btn-danger' : 'btn-primary'}
-              style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.75rem 1.5rem' }}
-            >
-              {listeningTarget?.startsWith('priceUpdate') ? '🛑 Stop Update' : '🎙️ Voice Price Update'}
-            </button>
-            {priceUpdateTarget && (
-              <div style={{
-                background: 'rgba(99,102,241,0.1)', border: '1px solid var(--accent-primary)',
-                padding: '0.5rem 1rem', borderRadius: '8px', fontSize: '0.9rem', color: 'var(--text-primary)'
-              }}>
-                Updating: <strong>{priceUpdateTarget.name}</strong> <br />
-                Current Price: <strong>₹{priceUpdateTarget.price}</strong> <br />
-                <div style={{ marginTop: '0.5rem', display: 'flex', gap: '0.5rem' }}>
-                  <input
-                    type="number"
-                    className="input"
-                    style={{ width: '100px', margin: 0, padding: '0.3rem' }}
-                    placeholder="New Price"
-                    autoFocus
-                    onKeyDown={e => {
-                      if (e.key === 'Enter') {
-                        handleVoicePriceUpdate(e.target.value);
-                        e.target.value = '';
-                        setPriceUpdateTarget(null);
-                      }
-                    }}
-                  />
-                  <button
-                    onClick={() => setPriceUpdateTarget(null)}
-                    style={{ background: 'transparent', border: 'none', color: 'var(--text-tertiary)', cursor: 'pointer' }}
-                  >
-                    ✕
-                  </button>
-                </div>
-                {listeningTarget === 'priceUpdateValue' && isListening && (
-                  <div style={{ color: 'var(--accent-primary)', fontWeight: 600, marginTop: '0.3rem' }}>
-                    🎤 Speak new price now...
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
+    <div className="master-container fade-in">
+      <header className="page-header">
+        <h1 className="header-title">Product & Inventory</h1>
+        <p className="header-subtitle">Manage store master data and prices</p>
       </header>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(300px, 380px) 1fr', gap: '2rem', alignItems: 'start', flex: 1, overflow: 'hidden' }}>
+      <div className="master-layout">
+        {/* Form Panel */}
+        <div className="form-panel">
+          <div className="card glass shadow-lg">
+             <div className="panel-header">
+                <div className="status-badge" style={{ background: 'var(--accent-soft)', color: 'var(--accent-primary)' }}>
+                   <Database size={14} /> {editingId ? 'EDIT MODE' : 'CREATE MODE'}
+                </div>
+                <h2>{editingId ? 'Update Product' : 'Register New Item'}</h2>
+             </div>
 
-        {/* ── Add / Edit Form (fixed, not scrolling) ── */}
-        <div className="card" style={{ flexShrink: 0 }}>
-          <h3 style={{ marginTop: 0, marginBottom: '1.5rem', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            {editingId ? '✏️ Edit Product' : '➕ Add New Product'}
-          </h3>
-          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div>
-              <label>Product Name (English / தமிழ்)</label>
-              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                <input
-                  className="input"
-                  name="name"
-                  value={formData.name}
-                  onChange={handleChange}
-                  placeholder="e.g. White Gram 1kg"
-                  required
-                  style={{ flex: 1 }}
-                />
-                <button
-                  type="button"
-                  onClick={() => toggleVoice('name')}
-                  style={{
-                    padding: '0.6rem',
-                    borderRadius: '8px',
-                    border: '1px solid var(--border-color)',
-                    background: listeningTarget === 'name' ? 'var(--accent-red)' : 'var(--bg-secondary)',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    transition: 'all 0.2s'
-                  }}
-                  title="Voice Input"
-                >
-                  {listeningTarget === 'name' ? '🛑' : '🎙️'}
-                </button>
+             <form className="master-form" onSubmit={handleSubmit}>
+                <div className="form-group">
+                   <label className="label">Item Name (Thanglish/Tamil Auto-detect)</label>
+                   <div className="input-with-icon">
+                      <Tag size={18} className="icon" />
+                      <input 
+                        type="text" 
+                        className="input" 
+                        placeholder="e.g. White Gram 1kg"
+                        value={formData.name}
+                        onChange={(e) => setFormData({...formData, name: e.target.value})}
+                        required
+                      />
+                      <Mic 
+                        size={20} 
+                        className={`icon-end clickable ${isListening && listeningTarget === 'name' ? 'pulse text-danger' : ''}`} 
+                        onClick={() => toggleVoice('name')}
+                      />
+                   </div>
+                </div>
+
+                <div className="form-grid">
+                  <div className="form-group">
+                    <label className="label">Retail Price (₹)</label>
+                    <div className="input-with-icon">
+                        <Database size={18} className="icon" />
+                        <input 
+                          type="number" 
+                          step="0.01"
+                          className="input" 
+                          placeholder="0.00"
+                          value={formData.price}
+                          onChange={(e) => setFormData({...formData, price: e.target.value})}
+                          required
+                        />
+                         <Mic 
+                          size={20} 
+                          className={`icon-end clickable ${isListening && listeningTarget === 'price' ? 'pulse text-danger' : ''}`} 
+                          onClick={() => toggleVoice('price')}
+                        />
+                    </div>
+                  </div>
+                  <div className="form-group">
+                    <label className="label">Barcode / QR</label>
+                    <div className="input-with-icon">
+                        <Scan size={18} className="icon" />
+                        <input 
+                          type="text" 
+                          className="input" 
+                          placeholder="Pulse scan..."
+                          value={formData.barcode}
+                          onChange={(e) => setFormData({...formData, barcode: e.target.value})}
+                        />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="form-actions">
+                   <button type="submit" className="btn btn-primary full-width">
+                      {editingId ? 'Update Product Data' : 'Add to Inventory'}
+                   </button>
+                   {editingId && (
+                     <button type="button" className="btn btn-ghost full-width" onClick={() => { setEditingId(null); setFormData(emptyForm); }}>
+                        Cancel Formatting
+                     </button>
+                   )}
+                </div>
+             </form>
+          </div>
+
+          <div className="card glass dashboard-stats" style={{ marginTop: '24px' }}>
+              <div className="stat-item">
+                 <Package size={24} className="text-accent" />
+                 <div className="stat-text">
+                    <span className="label">Total SKUs</span>
+                    <span className="value">{products.length}</span>
+                 </div>
               </div>
-            </div>
-            <div>
-              <label>Price (₹)</label>
-              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                <input
-                  className="input"
-                  type="number"
-                  step="0.01"
-                  name="price"
-                  value={formData.price}
-                  onChange={handleChange}
-                  placeholder="0.00"
-                  required
-                  style={{ flex: 1 }}
-                />
-                <button
-                  type="button"
-                  onClick={() => toggleVoice('price')}
-                  style={{
-                    padding: '0.6rem',
-                    borderRadius: '8px',
-                    border: '1px solid var(--border-color)',
-                    background: listeningTarget === 'price' ? 'var(--accent-red)' : 'var(--bg-secondary)',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    transition: 'all 0.2s',
-                    minWidth: '42px'
-                  }}
-                  title="Voice Price Input"
-                >
-                  {listeningTarget === 'price' ? '🛑' : '🎙️'}
-                </button>
+              <div className="stat-item">
+                 <Tag size={24} className="text-success" />
+                 <div className="stat-text">
+                    <span className="label">In Stock</span>
+                    <span className="value">Active</span>
+                 </div>
               </div>
-            </div>
-            <div>
-              <label>Barcode / QR Code</label>
-              <input
-                className="input"
-                name="barcode"
-                value={formData.barcode}
-                onChange={handleChange}
-                placeholder="Scan or type barcode"
-              />
-            </div>
-            {/* GST Fields Removed */}
-            <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.5rem' }}>
-              <button type="submit" className="btn-primary" style={{ flex: 1 }}>
-                {editingId ? '✔ Update Product' : '💾 Save Product'}
-              </button>
-              {editingId && (
-                <button type="button" onClick={handleCancelEdit} className="btn-secondary">
-                  Cancel
-                </button>
-              )}
-            </div>
-          </form>
+          </div>
         </div>
 
-        {/* ── Product List (scrollable independently) ── */}
-        <div className="card" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', maxHeight: 'calc(100vh - 200px)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexShrink: 0 }}>
-            <h3 style={{ margin: 0, color: 'var(--text-primary)' }}>Product List ({products.length})</h3>
-            <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-              <input
-                className="input"
-                style={{ width: '150px', margin: 0 }}
-                placeholder="🔍 Search..."
-                value={searchFilter}
-                onChange={e => setSearchFilter(e.target.value)}
-              />
-              <button onClick={downloadTemplate} style={{ background: 'transparent', border: '1px solid var(--border-color)', color: 'var(--text-secondary)', padding: '0.4rem 0.8rem', borderRadius: '6px', fontSize: '0.8rem', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-                Template 📥
-              </button>
-              <div style={{ position: 'relative' }}>
-                <button className="btn-secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
-                  Import 📤
-                </button>
-                <input
-                  type="file"
-                  accept=".xlsx, .xls, .csv"
-                  onChange={handleImportExcel}
-                  style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0, cursor: 'pointer' }}
-                />
+        {/* List Panel */}
+        <div className="list-panel">
+            <div className="card glass shadow-lg list-card">
+              <div className="list-header">
+                 <div className="input-with-icon" style={{ flex: 1, maxWidth: '400px' }}>
+                    <Search size={18} className="icon" />
+                    <input 
+                      type="text" 
+                      className="input" 
+                      placeholder="Search items by name or scan..." 
+                      value={searchFilter}
+                      onChange={(e) => setSearchFilter(e.target.value)}
+                    />
+                 </div>
+                 <div className="header-buttons">
+                    <div className="import-btn-wrap">
+                      <button className="btn btn-secondary">
+                        <FileSpreadsheet size={16} /> Import Excel
+                      </button>
+                      <input type="file" className="file-ghost" onChange={handleImportExcel} />
+                    </div>
+                    <button className="btn btn-ghost" onClick={() => {
+                        const csv = "Name,Price\nSample Product,10.00";
+                        const blob = new Blob([csv], { type: 'text/csv' });
+                        const url = window.URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = 'import_template.csv';
+                        a.click();
+                    }}>
+                      <Download size={16} /> Template
+                    </button>
+                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => toggleVoice('search')}
-                style={{
-                  padding: '0.5rem',
-                  borderRadius: '6px',
-                  border: '1px solid var(--border-color)',
-                  background: listeningTarget === 'search' ? 'var(--accent-red)' : 'var(--bg-secondary)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  transition: 'all 0.2s'
-                }}
-                title="Voice Search"
-              >
-                {listeningTarget === 'search' ? '🛑' : '🎙️'}
-              </button>
-            </div>
-          </div>
 
-          <div style={{ overflowY: 'auto', flex: 1 }}>
-            <table className="table" style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead style={{ position: 'sticky', top: 0, background: 'var(--bg-secondary)', zIndex: 1 }}>
-                <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border-color)' }}>
-                  <th style={{ padding: '0.75rem', color: 'var(--text-secondary)' }}>Name</th>
-                  <th style={{ padding: '0.75rem', color: 'var(--text-secondary)' }}>Price</th>
-                  <th style={{ padding: '0.75rem', color: 'var(--text-secondary)' }}>Barcode</th>
-                  <th style={{ padding: '0.75rem', color: 'var(--text-secondary)', textAlign: 'center' }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredProducts.length === 0 ? (
-                  <tr>
-                    <td colSpan="6" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-tertiary)' }}>
-                      {searchFilter ? 'No products match your search' : 'No products added yet'}
-                    </td>
-                  </tr>
-                ) : (
-                  filteredProducts.map(product => (
-                    <tr
-                      key={product.id}
-                      style={{
-                        borderBottom: '1px solid rgba(255,255,255,0.04)',
-                        background: editingId === product.id ? 'rgba(99,102,241,0.1)' : 'transparent',
-                        transition: 'background 0.2s'
-                      }}
-                    >
-                      <td style={{ padding: '0.75rem', fontWeight: 500 }}>{product.name}</td>
-                      <td style={{ padding: '0.75rem' }}>₹{product.price.toFixed(2)}</td>
-                      <td style={{ padding: '0.75rem', color: 'var(--text-tertiary)', fontSize: '0.85rem' }}>{product.barcode || '—'}</td>
-                      <td style={{ padding: '0.75rem', textAlign: 'center', display: 'flex', gap: '0.5rem', justifyContent: 'center' }}>
-                        <button
-                          onClick={() => handleEdit(product)}
-                          style={{
-                            background: 'rgba(99,102,241,0.2)', color: '#818cf8',
-                            border: '1px solid rgba(99,102,241,0.3)', borderRadius: '4px',
-                            padding: '0.3rem 0.65rem', cursor: 'pointer', fontSize: '0.8rem',
-                            fontWeight: 600
-                          }}
-                        >
-                          ✏️ Edit
-                        </button>
-                        <button
-                          onClick={() => handleDelete(product.id)}
-                          className="btn-danger"
-                          style={{ padding: '0.3rem 0.65rem', fontSize: '0.8rem' }}
-                        >
-                          🗑️ Del
-                        </button>
-                      </td>
+              <div className="table-responsive">
+                <table className="master-table">
+                  <thead>
+                    <tr>
+                      <th>Product Description</th>
+                      <th>Price</th>
+                      <th>Barcode</th>
+                      <th className="t-right">Actions</th>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+                  </thead>
+                  <tbody>
+                    {filteredProducts.map(p => (
+                      <tr key={p.id} className="fade-in">
+                        <td>
+                          <div className="p-name">{p.name}</div>
+                        </td>
+                        <td>
+                          <div className="p-price">₹{p.price.toFixed(2)}</div>
+                        </td>
+                        <td>
+                          <code className="p-barcode">{p.barcode || '---'}</code>
+                        </td>
+                        <td className="t-right">
+                           <div className="action-row">
+                             <button className="action-btn edit" onClick={() => handleEdit(p)}>
+                               <Edit3 size={14} />
+                             </button>
+                             <button className="action-btn delete" onClick={() => handleDelete(p.id)}>
+                               <Trash2 size={14} />
+                             </button>
+                           </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
         </div>
       </div>
+
+      <style jsx>{`
+        .master-container { padding: 32px; height: 100%; display: flex; flex-direction: column; }
+        .master-layout { display: grid; grid-template-columns: 420px 1fr; gap: 32px; flex: 1; overflow: hidden; margin-top: 24px; }
+        
+        .form-panel { display: flex; flex-direction: column; }
+        .panel-header { margin-bottom: 24px; }
+        .panel-header h2 { margin: 12px 0 0; font-size: 1.5rem; }
+
+        .master-form { display: flex; flex-direction: column; gap: 20px; }
+        .form-actions { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+
+        .dashboard-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 24px !important; }
+        .stat-item { display: flex; align-items: center; gap: 16px; }
+        .stat-text .label { font-size: 0.7rem; text-transform: uppercase; color: var(--text-tertiary); display: block; }
+        .stat-text .value { font-size: 1.25rem; font-weight: 800; color: var(--text-primary); }
+
+        .list-panel { display: flex; flex-direction: column; overflow: hidden; }
+        .list-card { flex: 1; display: flex; flex-direction: column; padding: 0 !important; overflow: hidden; }
+        .list-header { padding: 24px; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; gap: 20px; }
+        
+        .header-buttons { display: flex; gap: 12px; }
+        .import-btn-wrap { position: relative; }
+        .file-ghost { position: absolute; top: 0; left: 0; right: 0; bottom: 0; opacity: 0; cursor: pointer; }
+
+        .table-responsive { flex: 1; overflow-y: auto; padding: 0 24px 24px; }
+        .master-table { width: 100%; border-collapse: collapse; }
+        .master-table th { text-align: left; padding: 16px; font-size: 0.75rem; color: var(--text-tertiary); text-transform: uppercase; border-bottom: 1px solid var(--border-color); position: sticky; top: 0; background: var(--bg-secondary); z-index: 10; }
+        .master-table td { padding: 16px; border-bottom: 1px solid var(--border-color); }
+
+        .p-name { font-weight: 600; font-size: 0.95rem; }
+        .p-price { color: var(--accent-primary); font-weight: 700; font-size: 1rem; }
+        .p-barcode { font-family: monospace; font-size: 0.8rem; background: var(--bg-tertiary); padding: 4px 8px; border-radius: 4px; color: var(--text-secondary); }
+
+        .action-row { display: flex; gap: 8px; justify-content: flex-end; }
+        .action-btn { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; cursor: pointer; border: 1px solid var(--border-color); background: transparent; transition: var(--transition); }
+        .action-btn.edit:hover { background: var(--accent-soft); color: var(--accent-primary); border-color: var(--accent-primary); }
+        .action-btn.delete:hover { background: rgba(239, 68, 68, 0.1); color: var(--danger); border-color: var(--danger); }
+
+        .t-right { text-align: right; }
+        .full-width { width: 100%; }
+        .pulse { animation: pulse 1s infinite; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.5; } 100% { opacity: 1; } }
+      `}</style>
     </div>
   );
 }

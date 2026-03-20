@@ -232,11 +232,11 @@ export function isWholeWordMatch(text, query) {
  * Used for "english ka english search and tamil ka thamil search"
  */
 export function fuzzyMatch(target, query) {
-  if (!query) return true;
+  if (!query || !query.trim()) return false;
   const t = normalizeQuery(target);
   const q = normalizeQuery(query);
-  const words = q.split(/\s+/).filter(w => w.length > 0);
-  if (words.length === 0) return true;
+  const words = q.split(/\s+/).filter(w => w.length > 1); // Only match words longer than 1 char
+  if (words.length === 0) return false;
   return words.every(word => t.includes(word));
 }
 

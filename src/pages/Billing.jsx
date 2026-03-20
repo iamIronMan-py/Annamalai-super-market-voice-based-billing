@@ -1,348 +1,143 @@
 import { useState, useEffect, useRef } from 'react';
 import { db } from '../services/db';
 import { parseInput, splitMultipleItems, normalizeQuery, isWholeWordMatch, normalizeForMatch, fuzzyMatch } from '../utils/parser';
-
-// ─── Constants ────────────────────────────────────────────────────────────────
-const tamilToEnglishMap = {
-  'வெள்ளை உளுந்து': 'White Gram',
-  'சர்க்கரை': 'Sugar',
-  'அரிசி': 'Rice',
-  'பருப்பு': 'Dal',
-  'உப்பு': 'Salt',
-  'மிளகாய்': 'Chili',
-  'மஞ்சள்': 'Turmeric',
-  'கடுகு': 'Mustard',
-  'சீரகம்': 'Cumin',
-  'மிளகு': 'Pepper',
-  'வெந்தயம்': 'Fenugreek',
-  'சோம்பு': 'Fennel',
-  'ஏலக்காய்': 'Cardamom',
-  'கிராம்பு': 'Clove',
-  'பட்டை': 'Cinnamon',
-  'பாசிப்பருப்பு': 'Moong Dal',
-  'கடலைப்பருப்பு': 'Chana Dal',
-  'துவரம்பருப்பு': 'Toor Dal',
-  'உளுத்தம் பருப்பு': 'Urad Dal',
-  'புளி': 'Tamarind',
-  'தேங்காய்': 'Coconut',
-  'வெங்காயம்': 'Onion',
-  'தக்காளி': 'Tomato',
-  'பூண்டு': 'Garlic',
-  'இஞ்சி': 'Ginger',
-  'பாலீஷ் அரிசி': 'Polished Rice',
-  'பொன்னி அரிசி': 'Ponni Rice',
-  'சீரக சம்பா': 'Seeraga Samba',
-  'நல்லெண்ணெய்': 'Sesame Oil',
-  'தேங்காய் எண்ணெய்': 'Coconut Oil',
-  'கடலை எண்ணெய்': 'Groundnut Oil',
-  'நெய்': 'Ghee',
-  'பால்': 'Milk',
-  'தயிர்': 'Curd',
-  'வெண்ணெய்': 'Butter',
-  'பன்னீர்': 'Paneer',
-  'முட்டை': 'Egg',
-  'ஆட்டா': 'Atta',
-  'மைதா': 'Maida',
-  'ரவை': 'Rava',
-  'சேமியா': 'Vermicelli',
-  'அவலோ': 'Poha',
-  'பேரீச்சம்பழம்': 'Dates',
-  'முந்திரி': 'Cashew',
-  'திராட்சை': 'Raisins',
-  'பாதாம்': 'Almond',
-};
+import { Mic, Search, Plus, Trash2, Printer, CheckCircle, Package, User, CreditCard, ChevronDown, Sparkles, X } from 'lucide-react';
 
 export default function Billing({ invoiceItems, setInvoiceItems }) {
   const [masterProducts, setMasterProducts] = useState([]);
   const [isListening, setIsListening] = useState(false);
-  const [listeningTarget, setListeningTarget] = useState('billing'); // 'billing' or 'manual'
-  const [voiceLang, setVoiceLang] = useState('ta-IN'); // Tamil or English
+  const [listeningTarget, setListeningTarget] = useState('billing');
+  const [voiceLang, setVoiceLang] = useState('ta-IN');
   const [transcript, setTranscript] = useState('');
 
-  // Typing search
   const [searchQuery, setSearchQuery] = useState('');
   const [searchSuggestions, setSearchSuggestions] = useState([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [manualQty, setManualQty] = useState(1);
   const searchRef = useRef(null);
 
-  // Payment
   const [cashGiven, setCashGiven] = useState('');
+  const [customerInfo, setCustomerInfo] = useState({ name: '', phone: '' });
 
-  // Quick-add product modal
-  const [showModal, setShowModal] = useState(false);
+  const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [newProduct, setNewProduct] = useState({ name: '', price: '' });
-
-  // Inline quantity editing
-  const [editingQty, setEditingQty] = useState(null); // item.id
-  const [editingQtyVal, setEditingQtyVal] = useState('');
 
   const recognitionRef = useRef(null);
   const masterProductsRef = useRef([]);
-  const processVoiceRef = useRef(null);
   const listeningTargetRef = useRef('billing');
 
-  // Unified voice result handler to avoid stale closures
-  const onVoiceResult = (text) => {
-    const target = listeningTargetRef.current;
-    if (target === 'manual') {
-      setSearchQuery(text);
-      performSearch(text);
-    } else if (target === 'newProduct') {
-      setNewProduct(p => ({ ...p, name: text }));
-    } else if (target === 'newProductPrice') {
-      const price = text.replace(/[^0-9.]/g, '');
-      if (price) setNewProduct(p => ({ ...p, price }));
-    } else {
-      setTranscript(text);
-      processVoiceRef.current?.(text);
-    }
+  // Simple Thanglish to Tamil mapping
+  const thanglishMap = {
+    'vella': 'வெள்ளை', 'olunthu': 'உளுந்து', 'arisi': 'அரிசி',
+    'paruppu': 'பருப்பு', 'uppu': 'உப்பு', 'milagai': 'மிளகாய்',
+    'thool': 'தூள்', 'manjal': 'மஞ்சள்', 'kadugu': 'கடுகு'
   };
-  const onVoiceResultRef = useRef(onVoiceResult);
-  onVoiceResultRef.current = onVoiceResult;
+
+  const localNormalizeQuery = (text) => {
+    let q = text.toLowerCase().trim();
+    for (const [eng, tam] of Object.entries(thanglishMap)) {
+      if (q.includes(eng)) q = q.replace(eng, tam);
+    }
+    return q;
+  };
 
   useEffect(() => {
     loadProducts();
-
     if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       const recognition = new SR();
       recognition.continuous = false;
-      recognition.interimResults = false;
+      recognition.interimResults = true;
       recognition.onstart = () => setIsListening(true);
-      recognition.onend = () => {
-        setIsListening(false);
-      };
+      recognition.onend = () => setIsListening(false);
       recognition.onresult = (event) => {
-        let text = event.results[0][0].transcript;
-        // Immediate cleaning of shorthands in raw text
-        text = text.replace(/(\d+)\s*கு(\s|$)/g, '$1 கிராம்$2')
-          .replace(/(\d+)\s*ச்(\s|$)/g, '$1 கிலோ$2')
-          .replace(/(\d+)\s*கு$/g, '$1 கிராம்')
-          .replace(/(\d+)\s*ச்$/g, '$1 கிலோ');
-
-        onVoiceResultRef.current?.(text);
+        const text = event.results[0][0].transcript;
+        setTranscript(text);
+        if (event.results[0].isFinal) {
+          onVoiceResult(text);
+        }
       };
       recognitionRef.current = recognition;
     }
   }, []);
 
-  // Update recognition language when voiceLang changes
-  useEffect(() => {
-    if (recognitionRef.current) {
-      recognitionRef.current.lang = voiceLang;
+  const onVoiceResult = (text) => {
+    const target = listeningTargetRef.current;
+    if (target === 'manual') {
+      setSearchQuery(text);
+      performSearch(text);
+    } else if (target === 'customerName') {
+      setCustomerInfo(c => ({...c, name: text}));
+    } else {
+      processVoiceCommand(text);
     }
-  }, [voiceLang]);
-
-  // Simple Thanglish to Tamil mapping for search
-  const thanglishMap = {
-    'vella': 'வெள்ளை', 'olunthu': 'உளுந்து', 'arisi': 'அரிசி',
-    'paruppu': 'பருப்பு', 'uppu': 'உப்பு', 'milagai': 'மிளகாய்',
-    'thool': 'தூள்', 'manjal': 'மஞ்சள்', 'kadugu': 'கடுகு',
-    'seeragam': 'சீரகம்', 'milagu': 'மிளகு', 'thakkali': 'தக்காளி',
-    'vengayam': 'வெங்காயம்', 'poondu': 'பூண்டு', 'inchi': 'இஞ்சி',
-    'paal': 'பால்', 'nei': 'நெய்', 'sugar': 'சர்க்கரை',
-    'salt': 'உப்பு', 'rice': 'அரிசி', 'oil': 'எண்ணெய்',
-  };
-
-  // Helper to normalize and translate a query (Thanglish -> Tamil)
-  const localNormalizeQuery = (text) => {
-    let q = text.toLowerCase().trim();
-    for (const [eng, tam] of Object.entries(thanglishMap)) {
-      if (q.includes(eng)) {
-        q = q.replace(eng, tam);
-      }
-    }
-    return q;
   };
 
   const loadProducts = async () => {
     const data = await db.getProducts();
-    const sorted = data.sort((a, b) => b.name.length - a.name.length);
-    masterProductsRef.current = sorted;
-    setMasterProducts(sorted);
-    return sorted;
+    masterProductsRef.current = data;
+    setMasterProducts(data);
   };
 
-  // Live typing search suggestions logic
   const performSearch = (val) => {
-    if (val.trim().length === 0) {
+    if (!val.trim()) {
       setSearchSuggestions([]);
       setShowSuggestions(false);
       return;
     }
-
-    // Try to parse quantity/unit from the search string to update UI
-    const { quantity, unit, product: searchName } = parseInput(val);
-    if (quantity !== null && quantity !== 1) {
-      setManualQty(quantity);
-    }
-
-    const rawQ = val.toLowerCase().trim();
-    const q = localNormalizeQuery(searchName || val);
-    const qWords = q.split(/\s+/).filter(w => w.length > 0);
-    const rawWords = rawQ.split(/\s+/).filter(w => w.length > 0);
-
+    const q = localNormalizeQuery(val);
+    const rawQ = val.toLowerCase();
     const suggestions = masterProducts.filter(p => {
       const name = p.name.toLowerCase();
-
-      // Strict contains
       if (name.includes(rawQ) || name.includes(q)) return true;
       if (p.barcode && p.barcode.includes(rawQ)) return true;
-
-      // Check English part in brackets e.g. (Aachi Chicken Masala)
-      const bracketMatch = p.name.match(/\(([^)]+)\)/);
-      if (bracketMatch) {
-        const engPart = bracketMatch[1].toLowerCase();
-        if (engPart.includes(rawQ)) return true;
-        if (rawWords.length > 0 && rawWords.every(w => engPart.includes(w))) return true;
-      }
-
-      // Check Tamil part (before brackets)
-      const tamilPart = p.name.split('(')[0].toLowerCase();
-      if (tamilPart.includes(q)) return true;
-      if (qWords.length > 0 && qWords.every(w => tamilPart.includes(w))) return true;
-
-      // Fuzzy: All query words present in name in any order
-      if (rawWords.length > 0 && rawWords.every(w => name.includes(w))) return true;
-      if (qWords.length > 0 && qWords.every(w => name.includes(w))) return true;
-
-      return false;
-    }).sort((a, b) => {
-      const aName = a.name.toLowerCase();
-      const bName = b.name.toLowerCase();
-      
-      // Exact Match
-      const aExact = aName === rawQ || aName === q;
-      const bExact = bName === rawQ || bName === q;
-      if (aExact && !bExact) return -1;
-      if (!aExact && bExact) return 1;
-
-      // Starts With
-      const aStarts = aName.startsWith(rawQ) || aName.startsWith(q);
-      const bStarts = bName.startsWith(rawQ) || bName.startsWith(q);
-      if (aStarts && !bStarts) return -1;
-      if (!aStarts && bStarts) return 1;
-
-      return 0;
-    }).slice(0, 8);
+      return fuzzyMatch(p.name, q);
+    }).slice(0, 5);
     setSearchSuggestions(suggestions);
     setShowSuggestions(true);
   };
 
-  const handleSearchChange = (e) => {
-    const val = e.target.value;
-    setSearchQuery(val);
-    performSearch(val);
-  };
-  const selectSuggestion = (product) => {
-    addItemToInvoice(product, parseFloat(manualQty) || 1);
-    setSearchQuery('');
-    setSearchSuggestions([]);
-    setShowSuggestions(false);
-    setManualQty(1);
-    searchRef.current?.focus();
-  };
-
   const processVoiceCommand = (text) => {
     const items = splitMultipleItems(text);
-    const products = masterProductsRef.current;
-
+    const allProducts = masterProductsRef.current;
+    
     items.forEach(itemText => {
       const { quantity, unit, product: searchName } = parseInput(itemText);
-      const baseQuery = (searchName || itemText).toLowerCase().trim();
-      if (!baseQuery) return;
+      const query = normalizeQuery(searchName || itemText);
+      if (!query) return;
 
-      // Skip if query is just a number - prevents false matches like "2" -> "RUSK(2+1)"
-      if (/^\d+(\.\d+)?$/.test(baseQuery)) return;
-      // Skip if query is too short (less than 2 real chars)
-      const realChars = baseQuery.replace(/[\d\s.,]/g, '');
-      if (realChars.length < 2) return;
+      console.log('Voice matching for:', query, 'Quantity:', quantity);
+      
+      // 1. Prioritize Exact/Whole-Word Matches first
+      let matched = allProducts.find(p => {
+        const pName = p.name.toLowerCase();
+        return pName === query || pName === normalizeForMatch(query);
+      });
 
-      const query = normalizeQuery(baseQuery);
-      const isEnglishQuery = /^[a-zA-Z0-9\s.,-]+$/.test(query);
-
-      const findMatch = (pattern, isStrict = false) => {
-        if (!pattern) return null;
-        const normPattern = normalizeForMatch(pattern);
-        const patternWords = pattern.split(/\s+/).filter(w => w.length > 0);
-        
-        // Require minimum pattern length for non-strict matching
-        if (!isStrict && normPattern.length < 3) return null;
-        
-        return products.find(p => {
-          const normName = normalizeForMatch(p.name);
-          const nameLower = p.name.toLowerCase();
-          
-          let matchableName = normName;
-          let matchableRaw = nameLower;
-          
-          if (isEnglishQuery) {
-            const bracketMatch = p.name.match(/\(([^)]+)\)/);
-            if (bracketMatch) {
-              matchableName = normalizeForMatch(bracketMatch[1]);
-              matchableRaw = bracketMatch[1].toLowerCase();
-            }
-          }
-
-          if (isStrict) {
-            return matchableName === normPattern || normName === normPattern;
-          } else {
-            // Whole word match (strict boundary check)
-            if (isWholeWordMatch(nameLower, pattern) || isWholeWordMatch(matchableRaw, pattern)) return true;
-            
-            // Order-independent matching only if 2+ meaningful words
-            if (patternWords.length >= 2 && patternWords.every(w => w.length >= 2)) {
-               // Check if all words in query are present in product name
-               return patternWords.every(w => nameLower.includes(w.toLowerCase()) || normName.includes(normalizeForMatch(w)));
-            }
-            return false;
-          }
-        });
-      };
-
-      // 1. Exact or Whole Word Match
-      let matched = findMatch(query, true) || findMatch(query, false);
-
-      // 2. Specific Packet/Weight Match as fallback - handles cases like "50g" 
-      if (!matched && (unit === 'g' || unit === 'ml' || unit === 'kg' || unit === 'liter')) {
-        const weightQuery = `${quantity}${unit}`;
-        const combinedQuery = `${query} ${weightQuery}`;
-        matched = findMatch(combinedQuery, true) || findMatch(combinedQuery, false);
+      // 2. Search for whole-word inclusions (More specific)
+      if (!matched) {
+        matched = allProducts.find(p => isWholeWordMatch(p.name.toLowerCase(), query));
       }
 
-      // 3. Fuzzy Fallback — only for queries with enough substance (5+ chars)
-      if (!matched && realChars.length >= 5) {
-        const normQuery = normalizeForMatch(query);
-        matched = products.find(p => {
-          const normName = normalizeForMatch(p.name);
-          return normName.includes(normQuery) || (isEnglishQuery && p.name.toLowerCase().includes(query));
-        });
+      // 3. Fallback to generic includes (Less specific)
+      if (!matched) {
+        matched = allProducts.find(p => p.name.toLowerCase().includes(query));
       }
 
-      console.log(`Voice Match: "${itemText}" -> Qty:${quantity} Unit:${unit} Query:"${query}" -> Matched:`, matched?.name);
+      // 4. Fallback to reverse includes (e.g. "Sugar" matches "Sugar 1kg")
+      if (!matched) {
+        matched = allProducts.find(p => query.includes(p.name.toLowerCase()));
+      }
 
       if (matched) {
-        let finalQty = quantity;
-        if (unit === 'g' || unit === 'ml') finalQty = quantity / 1000;
-        addItemToInvoice(matched, finalQty);
+        console.log('Voice match SUCCESS:', matched.name);
+        addItemToInvoice(matched, quantity);
       } else {
+        console.log('Voice match FAILED for:', query);
         setNewProduct({ name: searchName || itemText, price: '' });
-        setShowModal(true);
+        setShowQuickAdd(true);
       }
     });
-  };
-  processVoiceRef.current = processVoiceCommand;
-
-  const toggleListen = (target = 'billing') => {
-    if (isListening) {
-      recognitionRef.current?.stop();
-    } else {
-      listeningTargetRef.current = target;
-      setListeningTarget(target);
-      setTranscript('');
-      recognitionRef.current?.start();
-    }
   };
 
   const addItemToInvoice = (product, quantity) => {
@@ -350,486 +145,539 @@ export default function Billing({ invoiceItems, setInvoiceItems }) {
       const existing = prev.find(item => item.product.id === product.id);
       if (existing) {
         return prev.map(item =>
-          item.product.id === product.id
-            ? { ...item, quantity: Math.round((item.quantity + quantity) * 1000) / 1000 }
-            : item
+          item.product.id === product.id ? { ...item, quantity: item.quantity + quantity } : item
         );
       }
-      return [...prev, { product, quantity, id: Date.now().toString() }];
+      return [...prev, { id: Date.now().toString(), product, quantity }];
     });
   };
 
-  const handleManualAdd = (e) => {
-    e.preventDefault();
-    if (!searchQuery.trim()) return;
+  const removeItem = (id) => setInvoiceItems(prev => prev.filter(i => i.id !== id));
 
-    const items = splitMultipleItems(searchQuery);
-    const products = masterProducts;
-
-    items.forEach(itemText => {
-      const { quantity, unit, product: searchName } = parseInput(itemText);
-      const baseQuery = (searchName || itemText).toLowerCase().trim();
-      if (!baseQuery) return;
-
-      const query = normalizeQuery(baseQuery);
-
-      // 1. Packet Priority Match
-      let matched = null;
-      if (unit === 'g' || unit === 'ml' || unit === 'pkt') {
-        const packetPattern = `${quantity}${unit}`;
-        
-        // Prioritize exact match
-        matched = products.find(p => {
-          const n = p.name.toLowerCase();
-          return n === query && n.includes(packetPattern);
-        });
-
-        // Prioritize whole word
-        if (!matched) {
-          matched = products.find(p => {
-            const n = p.name.toLowerCase();
-            const isWholeWord = isWholeWordMatch(n, query);
-            return isWholeWord && n.includes(packetPattern);
-          });
-        }
-
-        // (Broad fallback removed to prevent false positives)
-        if (matched) {
-          addItemToInvoice(matched, 1);
-          return;
-        }
-      }
-
-      // 2. Generic Match
-      // Prioritize exact or barcode
-      matched = products.find(p => p.name.toLowerCase().trim() === query || (p.barcode && p.barcode === itemText));
-
-      // Prioritize whole word
-      if (!matched) {
-        matched = products.find(p => {
-          const n = p.name.toLowerCase().trim();
-          return isWholeWordMatch(n, query);
-        });
-      }
-
-      // (Broad fallback removed to prevent false positives)
-      if (matched) {
-        let finalQty = quantity;
-        if (unit === 'g' || unit === 'ml') finalQty = quantity / 1000;
-        addItemToInvoice(matched, finalQty);
-      } else {
-        setNewProduct({ name: searchName || itemText, price: '' });
-        setShowModal(true);
-      }
-    });
-
-    setSearchQuery('');
-    setSearchSuggestions([]);
-    setShowSuggestions(false);
-    setManualQty(1);
-    searchRef.current?.focus();
-  };
-
-  const removeItem = (id) => setInvoiceItems(prev => prev.filter(item => item.id !== id));
-
-  // Inline quantity edit
-  const startEditQty = (item) => {
-    setEditingQty(item.id);
-    setEditingQtyVal(String(item.quantity));
-  };
-  const commitEditQty = (id) => {
-    const val = parseFloat(editingQtyVal);
-    if (!isNaN(val) && val > 0) {
-      setInvoiceItems(prev =>
-        prev.map(item => item.id === id ? { ...item, quantity: val } : item)
-      );
-    }
-    setEditingQty(null);
-    setEditingQtyVal('');
-  };
-
-  const handleAddNewProductSubmit = async (e) => {
-    e.preventDefault();
-    if (!newProduct.name || !newProduct.price) return;
-
-    // Duplicate Check
-    const isDuplicate = masterProducts.some(p => 
-      p.name.toLowerCase().trim() === newProduct.name.toLowerCase().trim()
-    );
-    if (isDuplicate) {
-      alert(`Product "${newProduct.name.trim()}" already exists! Please search and add it.`);
-      return;
-    }
-
-    const saved = await db.addProduct({
-      name: newProduct.name,
-      price: parseFloat(newProduct.price) || 0,
-      barcode: '',
-    });
-    const freshProducts = await loadProducts();
-    // find the saved product in fresh list
-    const productToAdd = freshProducts.find(p => p.id === saved.id) || saved;
-    addItemToInvoice(productToAdd, 1);
-    setShowModal(false);
-    setSearchQuery('');
-  };
-
-  // Calculations
-  const grandTotal = invoiceItems.reduce((sum, item) => {
-    return sum + (item.product.price * item.quantity);
-  }, 0);
-  const cashGivenAmount = parseFloat(cashGiven) || 0;
-  const balance = cashGivenAmount - grandTotal;
+  const subtotal = invoiceItems.reduce((acc, item) => acc + (item.product.price * item.quantity), 0);
+  const totalItems = invoiceItems.reduce((acc, item) => acc + item.quantity, 0);
 
   const handleCheckout = async () => {
     if (invoiceItems.length === 0) return;
-    await db.saveInvoice({ items: invoiceItems, grandTotal, cashGiven: cashGivenAmount, balance });
+    
+    const invoiceData = {
+      items: invoiceItems,
+      total: subtotal,
+      customer: customerInfo,
+      cashGiven: parseFloat(cashGiven) || 0,
+      balance: (parseFloat(cashGiven) || 0) - subtotal
+    };
+
+    await db.saveInvoice(invoiceData);
     window.print();
     setInvoiceItems([]);
+    setCustomerInfo({ name: '', phone: '' });
     setCashGiven('');
+    alert('Bill checked out & printed!');
   };
 
   return (
-    <div style={{ padding: '2rem' }}>
-      {/* Header */}
-      <header className="no-print" style={{ marginBottom: '2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div>
-          <h2 className="header-title">Billing Dashboard</h2>
-          <p style={{ color: 'var(--text-secondary)', margin: '0.5rem 0' }}>Voice-enabled smart billing system</p>
-        </div>
-        <button onClick={handleCheckout} className="btn-primary">Checkout &amp; Print</button>
-      </header>
-
-      <div className="billing-layout">
+    <div className="billing-container fade-in">
+      <div className="billing-grid">
         {/* Left Side: Controls */}
-        <div className="billing-sidebar no-print">
-          {/* ── Voice Input ────────────────────────────────────────────────── */}
-          <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '1rem', background: isListening ? 'rgba(99,102,241,0.1)' : 'var(--bg-secondary)', border: isListening ? '1px solid var(--accent-primary)' : '1px solid var(--border-color)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ margin: 0, fontSize: '1.1rem' }}>Voice Entry</h3>
-              {/* Language Toggle */}
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <button
-                  onClick={() => setVoiceLang('ta-IN')}
-                  className={voiceLang === 'ta-IN' ? 'btn-primary' : 'btn-secondary'}
-                  style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}
-                >
-                  தமிழ்
-                </button>
-                <button
-                  onClick={() => setVoiceLang('en-IN')}
-                  className={voiceLang === 'en-IN' ? 'btn-primary' : 'btn-secondary'}
-                  style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}
-                >
-                  English
-                </button>
-              </div>
-            </div>
+        <div className="controls-section no-print">
+          <header className="page-header">
+            <h1 className="header-title">Billing Dashboard</h1>
+            <p className="header-subtitle">Express Checkout System</p>
+          </header>
 
-            <button
-              onClick={toggleListen}
-              className={isListening ? 'btn-danger' : 'btn-primary'}
-              style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
-            >
-              {isListening ? '🔴 Stop Listening' : '🎙️ Start Voice Input'}
-            </button>
-            <div style={{ color: 'var(--text-secondary)', fontStyle: 'italic', fontSize: '0.9rem' }}>
-              {transcript
-                ? `"${transcript}"`
-                : voiceLang === 'ta-IN'
-                  ? "எ.கா: '1 கிலோ வெள்ளை உளுந்து'"
-                  : "e.g. '2 kg rice' or '500g sugar'"
-              }
+          <div className={`voice-card ${isListening ? 'active' : ''}`} onClick={() => {
+            listeningTargetRef.current = 'billing';
+            recognitionRef.current?.start();
+          }}>
+            <div className="voice-icon-box">
+              <Mic size={24} className={isListening ? 'pulse' : ''} />
+            </div>
+            <div className="voice-text">
+              <h3>{isListening ? 'Listening...' : 'Voice Command Entry'}</h3>
+              <p>{isListening ? transcript || 'Speak now...' : 'Say items like: "1kg Sugar"'}</p>
             </div>
           </div>
 
-          {/* ── Typing Search ──────────────────────────────────────────────── */}
-          <div className="card">
-            <h3 style={{ marginTop: 0, marginBottom: '1rem', color: 'var(--text-primary)', fontSize: '1.1rem' }}>Manual Entry</h3>
-            <form onSubmit={handleManualAdd} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <div style={{ position: 'relative' }}>
-                <label>Product Name / Barcode</label>
-                <div style={{ position: 'relative' }}>
-                  <input
-                    ref={searchRef}
-                    className="input"
-                    value={searchQuery}
-                    onChange={handleSearchChange}
-                    onFocus={() => searchQuery && setShowSuggestions(true)}
-                    onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
-                    placeholder="Search product or scan..."
-                    autoComplete="off"
-                    style={{ paddingRight: '2.5rem' }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => toggleListen('manual')}
-                    style={{
-                      position: 'absolute',
-                      right: '0.5rem',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'none',
-                      border: 'none',
-                      cursor: 'pointer',
-                      fontSize: '1.2rem',
-                      color: listeningTarget === 'manual' && isListening ? 'var(--accent-red)' : 'var(--text-secondary)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center'
-                    }}
-                    title="Voice Search"
-                  >
-                    {listeningTarget === 'manual' && isListening ? '🛑' : '🎙️'}
-                  </button>
-                </div>
-                {/* Live suggestions dropdown */}
-                {showSuggestions && searchSuggestions.length > 0 && (
-                  <div style={{
-                    position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 100,
-                    background: 'var(--bg-secondary)', border: '1px solid var(--border-color)',
-                    borderRadius: '8px', marginTop: '4px', boxShadow: '0 8px 32px rgba(0,0,0,0.4)',
-                    maxHeight: '240px', overflowY: 'auto'
-                  }}>
-                    {searchSuggestions.map(p => (
-                      <div
-                        key={p.id}
-                        onMouseDown={() => selectSuggestion(p)}
-                        style={{
-                          padding: '0.65rem 1rem', cursor: 'pointer', display: 'flex',
-                          justifyContent: 'space-between', alignItems: 'center',
-                          borderBottom: '1px solid rgba(255,255,255,0.05)',
-                          transition: 'background 0.15s'
-                        }}
-                        onMouseEnter={e => e.currentTarget.style.background = 'rgba(99,102,241,0.15)'}
-                        onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                      >
-                        <div style={{ display: 'flex', flexDirection: 'column' }}>
-                          <span style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{p.name}</span>
-                          {tamilToEnglishMap[p.name] && <span style={{ color: 'var(--text-tertiary)', fontSize: '0.75rem' }}>({tamilToEnglishMap[p.name]})</span>}
-                        </div>
-                        <span style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>₹{p.price.toFixed(2)}</span>
+          <div className="card manual-card shadow-lg">
+            <h4 className="section-title">Manual Add</h4>
+            <div className="search-box">
+              <div className="input-with-icon">
+                <Search size={20} className="icon" />
+                <input 
+                  type="text" 
+                  className="input" 
+                  placeholder="Search item or scan barcode..."
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    performSearch(e.target.value);
+                  }}
+                  onFocus={() => setShowSuggestions(true)}
+                  ref={searchRef}
+                />
+              </div>
+              
+              {showSuggestions && searchSuggestions.length > 0 && (
+                <div className="suggestions-dropdown glass">
+                  {searchSuggestions.map(p => (
+                    <div 
+                      key={p.id} 
+                      className="suggestion-item"
+                      onClick={() => {
+                        addItemToInvoice(p, manualQty);
+                        setSearchQuery('');
+                        setShowSuggestions(false);
+                      }}
+                    >
+                      <Package size={16} />
+                      <div className="s-info">
+                        <span className="s-name">{p.name}</span>
+                        <span className="s-price">₹{p.price}</span>
                       </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <div style={{ display: 'flex', gap: '1rem' }}>
-                <div style={{ flex: 1 }}>
-                  <label>Quantity</label>
-                  <input
-                    className="input"
-                    type="number"
-                    step="0.001"
-                    min="0.001"
-                    value={manualQty}
-                    onChange={e => setManualQty(e.target.value)}
-                  />
+                      <Plus size={16} className="add-icon" />
+                    </div>
+                  ))}
                 </div>
-                <button type="submit" className="btn-success" style={{ alignSelf: 'flex-end', height: '42px' }}>Add Item ➕</button>
+              )}
+            </div>
+            
+            <div className="manual-actions" style={{ display: 'flex', gap: '12px', marginTop: '16px' }}>
+              <div style={{ flex: 0.4 }}>
+                <span className="label">Qty</span>
+                <input 
+                  type="number" 
+                  className="input" 
+                  value={manualQty} 
+                  onChange={(e) => setManualQty(parseFloat(e.target.value) || 1)}
+                />
               </div>
-            </form>
+              <button className="btn btn-primary" style={{ flex: 1 }} onClick={() => performSearch(searchQuery)}>
+                Add Product
+              </button>
+            </div>
           </div>
 
-          {/* ── Totals Quick View ── */}
-          <div className="card" style={{ marginTop: 'auto', border: '1px solid var(--accent-primary)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-              <span style={{ color: 'var(--text-secondary)' }}>Items:</span>
-              <span style={{ fontWeight: 600 }}>{invoiceItems.length}</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1.25rem', fontWeight: 700 }}>
-              <span style={{ color: 'var(--text-primary)' }}>Total:</span>
-              <span style={{ color: 'var(--success)' }}>₹{grandTotal.toFixed(2)}</span>
+          <div className="card customer-card">
+            <h4 className="section-title">Customer Details</h4>
+            <div className="form-grid">
+              <div className="form-group">
+                <label className="label">Name</label>
+                <div className="input-with-icon">
+                  <input 
+                    type="text" 
+                    className="input" 
+                    placeholder="Enter name" 
+                    value={customerInfo.name}
+                    onChange={(e) => setCustomerInfo({...customerInfo, name: e.target.value})}
+                  />
+                  <Mic size={14} className="icon-end clickable" onClick={() => {
+                    listeningTargetRef.current = 'customerName';
+                    recognitionRef.current?.start();
+                  }} />
+                </div>
+              </div>
+              <div className="form-group">
+                <label className="label">Phone</label>
+                <input 
+                  type="text" 
+                  className="input" 
+                  placeholder="+91..."
+                  value={customerInfo.phone}
+                  onChange={(e) => setCustomerInfo({...customerInfo, phone: e.target.value})}
+                />
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Right Side: Invoice View */}
-        <div className="billing-main">
-          {/* ── Invoice Table ─────────────────────────────────────────────── */}
-          <div className="card invoice-card" style={{ padding: '2rem', background: '#fff', color: '#000', minHeight: '100%' }}>
-            <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-              <h1 style={{ margin: 0, fontSize: '1.8rem', fontWeight: 700, color: '#111' }}>ANNAMALAI MALIGAI </h1>
-              <p style={{ margin: '0.2rem 0', color: '#555', fontSize: '0.9rem' }}>Ph: +91 9944009490</p>
-              <hr style={{ margin: '1rem 0', borderColor: '#eee' }} />
+        {/* Right Side: Invoice Preview */}
+        <div className="invoice-section">
+          <div className="invoice-header no-print">
+            <div className="status-badge">
+              <Sparkles size={14} /> ACTIVE BILL
+            </div>
+            <div className="invoice-actions">
+              <button className="btn btn-ghost" onClick={() => setInvoiceItems([])}>
+                <Trash2 size={18} /> Clear Bill
+              </button>
+            </div>
+          </div>
+
+          <div className="invoice-card card glass shadow-lg">
+            {/* Print Header */}
+            <div className="print-header print-only">
+              <center>
+                <h1 style={{fontSize: '24pt', fontWeight: 800}}>ANNAMALAI MALIGAI</h1>
+                <p>Super Market, Trichy Road, Tamil Nadu</p>
+                <p>Ph: +91 99440 09490</p>
+                <hr style={{border: '1px dashed #000', margin: '20px 0'}} />
+              </center>
             </div>
 
-            <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: '2rem', color: '#000' }}>
+            <table className="invoice-table">
               <thead>
-                <tr style={{ borderBottom: '2px solid #ddd', textAlign: 'left' }}>
-                  <th style={{ padding: '0.75rem 0', width: '35%' }}>Item Name</th>
-                  <th style={{ padding: '0.75rem 0', textAlign: 'center', width: '15%' }}>Qty</th>
-                  <th style={{ padding: '0.75rem 0', textAlign: 'right' }}>Rate</th>
-                  <th style={{ padding: '0.75rem 0', textAlign: 'right' }}>Amount</th>
-                  <th className="no-print" style={{ padding: '0.75rem 0', width: '60px' }}></th>
+                <tr>
+                  <th>Product Description</th>
+                  <th className="t-center">Qty</th>
+                  <th className="t-right">Price</th>
+                  <th className="t-right">Total</th>
+                  <th className="no-print" style={{width: '40px'}}></th>
                 </tr>
               </thead>
               <tbody>
-                {invoiceItems.length === 0 ? (
-                  <tr>
-                    <td colSpan="6" style={{ padding: '2rem', textAlign: 'center', color: '#888' }}>No items in invoice</td>
+                {invoiceItems.map(item => (
+                  <tr key={item.id} className="fade-in">
+                    <td>
+                      <div className="item-name">{item.product.name}</div>
+                      <div className="item-meta">Base: ₹{item.product.price}</div>
+                    </td>
+                    <td className="t-center">
+                      <span className="qty-wrap">{item.quantity}</span>
+                    </td>
+                    <td className="t-right">₹{item.product.price}</td>
+                    <td className="t-right font-bold" style={{ color: 'var(--accent-primary)' }}>₹{(item.product.price * item.quantity).toFixed(2)}</td>
+                    <td className="t-right no-print">
+                      <button className="delete-btn" onClick={() => removeItem(item.id)}>
+                        <X size={14} />
+                      </button>
+                    </td>
                   </tr>
-                ) : (
-                  invoiceItems.map(item => {
-                    const total = item.product.price * item.quantity;
-                    return (
-                      <tr key={item.id} style={{ borderBottom: '1px solid #eee' }}>
-                        <td style={{ padding: '0.75rem 0', fontWeight: 500 }}>
-                          {item.product.name}
-                          {tamilToEnglishMap[item.product.name] && (
-                            <span style={{ fontSize: '0.85rem', color: '#666', marginLeft: '0.5rem', fontWeight: 400 }}>
-                              ({tamilToEnglishMap[item.product.name]})
-                            </span>
-                          )}
-                        </td>
-                        {/* Inline Qty Edit */}
-                        <td style={{ padding: '0.75rem 0', textAlign: 'center' }}>
-                          {editingQty === item.id ? (
-                            <input
-                              type="number"
-                              step="0.001"
-                              min="0.001"
-                              style={{ width: '70px', border: '1px solid #6366f1', borderRadius: '4px', padding: '0.2rem 0.4rem', textAlign: 'center' }}
-                              value={editingQtyVal}
-                              onChange={e => setEditingQtyVal(e.target.value)}
-                              onBlur={() => commitEditQty(item.id)}
-                              onKeyDown={e => e.key === 'Enter' && commitEditQty(item.id)}
-                              autoFocus
-                            />
-                          ) : (
-                            <span
-                              className="no-print"
-                              onClick={() => startEditQty(item)}
-                              title="Click to edit quantity"
-                              style={{ cursor: 'pointer', padding: '0.2rem 0.5rem', borderRadius: '4px', display: 'inline-block', border: '1px dashed #ccc' }}
-                            >
-                              {item.quantity}
-                            </span>
-                          )}
-                          <span className="print-only">{item.quantity}</span>
-                        </td>
-                        <td style={{ padding: '0.75rem 0', textAlign: 'right' }}>₹{item.product.price.toFixed(2)}</td>
-                        <td style={{ padding: '0.75rem 0', textAlign: 'right', fontWeight: 600 }}>₹{total.toFixed(2)}</td>
-                        <td className="no-print" style={{ padding: '0.75rem 0', textAlign: 'center' }}>
-                          <button
-                            onClick={() => removeItem(item.id)}
-                            style={{ background: '#ff4d4f', color: '#fff', border: 'none', borderRadius: '4px', padding: '0.2rem 0.5rem', cursor: 'pointer', fontSize: '0.8rem' }}
-                          >✕</button>
-                        </td>
-                      </tr>
-                    );
-                  })
+                ))}
+                {invoiceItems.length === 0 && (
+                  <tr>
+                    <td colSpan="5" className="empty-state">
+                      <Package size={48} style={{ opacity: 0.1, marginBottom: '16px' }} />
+                      <p>Start adding items to create an invoice</p>
+                    </td>
+                  </tr>
                 )}
               </tbody>
             </table>
 
-            {/* Totals */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <div style={{ width: '300px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '1rem 0', fontSize: '1.2rem', fontWeight: 700 }}>
-                  <span>Grand Total:</span>
-                  <span style={{ color: '#10b981' }}>₹{grandTotal.toFixed(2)}</span>
+            <div className="invoice-footer">
+              <div className="totals-box">
+                <div className="total-row">
+                  <span>Subtotal</span>
+                  <span>₹{subtotal.toFixed(2)}</span>
                 </div>
-                <div className="no-print" style={{ background: '#f8f9fa', padding: '1rem', borderRadius: '8px', marginTop: '1rem', border: '1px solid #e9ecef' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                    <span style={{ fontWeight: 500, color: '#333' }}>Cash Given:</span>
-                    <input
-                      type="number"
-                      style={{ width: '110px', padding: '0.4rem', border: '1px solid #ccc', borderRadius: '4px', textAlign: 'right' }}
-                      value={cashGiven}
-                      onChange={e => setCashGiven(e.target.value)}
-                      placeholder="₹ 0.00"
-                    />
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, color: balance >= 0 ? '#10b981' : '#ef4444' }}>
-                    <span>Balance:</span>
-                    <span>₹{balance.toFixed(2)}</span>
-                  </div>
+                <div className="total-row grand-total">
+                  <span>TOTAL AMOUNT</span>
+                  <span>₹{subtotal.toFixed(2)}</span>
                 </div>
               </div>
             </div>
 
-            <div style={{ textAlign: 'center', marginTop: '3rem', color: '#666', fontSize: '0.9rem' }}>
-              <p>Thank you for shopping with us!</p>
-              <p>Visit Again 🙏</p>
+            {/* Payment Section */}
+            <div className="payment-footer no-print">
+               <div className="form-group">
+                 <label className="label">Cash Received (₹)</label>
+                 <input 
+                  type="number" 
+                  className="big-input" 
+                  value={cashGiven} 
+                  onChange={(e) => setCashGiven(e.target.value)}
+                  placeholder="0.00"
+                 />
+               </div>
+               <div className="balance-indicator card">
+                  <CreditCard size={20} />
+                  <div className="indicator-text">
+                    <span className="label">Change Due</span>
+                    <span className={`value ${parseFloat(cashGiven) >= subtotal ? 'text-success' : 'text-danger'}`}>
+                      ₹{(parseFloat(cashGiven) > 0 ? (parseFloat(cashGiven) - subtotal).toFixed(2) : '0.00')}
+                    </span>
+                  </div>
+               </div>
             </div>
+            
+            <div className="print-footer print-only">
+               <hr style={{border: '1px dashed #000', margin: '20px 0'}} />
+               <center>
+                 <p>Thank you for shopping with us!</p>
+                 <p>Visit Again 🙏</p>
+               </center>
+            </div>
+          </div>
+
+          <div className="final-checkout no-print">
+            <button className="checkout-btn shadow-lg" onClick={handleCheckout}>
+              <Printer size={20} /> Complete Payment & Print Bill
+            </button>
           </div>
         </div>
       </div>
 
-      {/* ── Quick Add Product Modal ───────────────────────────────────── */}
-      {showModal && (
-        <div className="no-print" style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-          background: 'rgba(0,0,0,0.75)', display: 'flex', alignItems: 'center',
-          justifyContent: 'center', zIndex: 1000
-        }}>
-          <div className="card" style={{ width: '440px', maxWidth: '95%' }}>
-            <h3 style={{ marginTop: 0, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>🆕 Product Not Found</h3>
-            <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem', fontSize: '0.9rem' }}>
-              Quickly add this product to the master &amp; invoice.
-            </p>
-            <form onSubmit={handleAddNewProductSubmit}>
-              <div style={{ marginBottom: '1rem' }}>
-                <label>Product Name (English / தமிழ்)</label>
-                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                  <input
-                    className="input"
-                    value={newProduct.name}
-                    onChange={e => setNewProduct(p => ({ ...p, name: e.target.value }))}
-                    placeholder="e.g. White Gram 1kg"
-                    required
-                    style={{ flex: 1 }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => toggleListen('newProduct')}
-                    className={isListening && listeningTarget === 'newProduct' ? 'btn-danger' : 'btn-secondary'}
-                    style={{ padding: '0.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '8px', minWidth: '42px' }}
-                    title="Voice Input"
-                  >
-                    {isListening && listeningTarget === 'newProduct' ? '🛑' : '🎙️'}
-                  </button>
-                </div>
-              </div>
-              <div style={{ marginBottom: '1rem' }}>
-                <label>Price (₹)</label>
-                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                  <input
-                    className="input"
-                    type="number"
-                    step="0.01"
-                    value={newProduct.price}
-                    onChange={e => setNewProduct(p => ({ ...p, price: e.target.value }))}
-                    placeholder="0.00"
-                    required
-                    style={{ flex: 1 }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => toggleListen('newProductPrice')}
-                    className={isListening && listeningTarget === 'newProductPrice' ? 'btn-danger' : 'btn-secondary'}
-                    style={{ padding: '0.5rem', display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: '8px', minWidth: '42px' }}
-                    title="Voice Price Input"
-                  >
-                    {isListening && listeningTarget === 'newProductPrice' ? '🛑' : '🎙️'}
-                  </button>
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: '1rem', justifyContent: 'flex-end', marginTop: '1.5rem' }}>
-                <button
-                  type="button"
-                  onClick={() => setShowModal(false)}
-                  style={{ background: 'transparent', border: '1px solid var(--border-color)', color: 'var(--text-primary)', padding: '0.5rem 1.2rem', borderRadius: '6px', cursor: 'pointer' }}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className="btn-success">Save &amp; Add to Invoice</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <style jsx>{`
+        .billing-container {
+          padding: 32px;
+          height: 100%;
+        }
+
+        .billing-grid {
+          display: grid;
+          grid-template-columns: 400px 1fr;
+          gap: 40px;
+          height: 100%;
+        }
+
+        .controls-section {
+          display: flex;
+          flex-direction: column;
+          gap: 24px;
+        }
+
+        .voice-card {
+          background: linear-gradient(135deg, var(--accent-primary) 0%, #4f46e5 100%);
+          color: white;
+          padding: 24px;
+          border-radius: var(--border-radius-lg);
+          display: flex;
+          align-items: center;
+          gap: 20px;
+          cursor: pointer;
+          transition: var(--transition);
+        }
+
+        .voice-card.active {
+          box-shadow: 0 0 0 4px var(--accent-soft), 0 10px 30px var(--accent-glow);
+        }
+
+        .voice-icon-box {
+          width: 50px;
+          height: 50px;
+          background: rgba(255,255,255,0.2);
+          border-radius: 50%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+
+        .pulse { animation: pulseAnim 1s infinite alternate; }
+        @keyframes pulseAnim {
+          from { transform: scale(1); box-shadow: 0 0 0 0 rgba(255,255,255,0.4); }
+          to { transform: scale(1.1); box-shadow: 0 0 20px 0 rgba(255,255,255,0.4); }
+        }
+
+        .section-title {
+          font-size: 0.75rem;
+          font-weight: 700;
+          color: var(--text-tertiary);
+          text-transform: uppercase;
+          letter-spacing: 1px;
+          margin-bottom: 20px;
+        }
+
+        .input-with-icon {
+          position: relative;
+          display: flex;
+          align-items: center;
+        }
+
+        .input-with-icon .icon {
+          position: absolute;
+          left: 12px;
+          color: var(--text-tertiary);
+        }
+
+        .input-with-icon .input {
+          padding-left: 44px;
+        }
+
+        .suggestions-dropdown {
+          position: absolute;
+          top: 100%;
+          left: 0;
+          right: 0;
+          z-index: 100;
+          margin-top: 8px;
+          border-radius: var(--border-radius-md);
+          overflow: hidden;
+          background: var(--bg-secondary);
+        }
+
+        .suggestion-item {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          padding: 12px 16px;
+          cursor: pointer;
+          transition: var(--transition);
+        }
+
+        .suggestion-item:hover {
+          background: var(--accent-soft);
+        }
+
+        .s-info { flex: 1; }
+        .s-name { display: block; font-weight: 500; font-size: 0.9rem; }
+        .s-price { color: var(--accent-primary); font-size: 0.8rem; font-weight: 600; }
+
+        .invoice-section {
+          display: flex;
+          flex-direction: column;
+          gap: 16px;
+        }
+
+        .invoice-header {
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+        }
+
+        .status-badge {
+          background: var(--accent-soft);
+          color: var(--accent-primary);
+          padding: 6px 14px;
+          border-radius: 20px;
+          font-size: 0.75rem;
+          font-weight: 700;
+          letter-spacing: 1px;
+        }
+
+        .invoice-card {
+          flex: 1;
+          display: flex;
+          flex-direction: column;
+          padding: 32px;
+          min-height: 500px;
+        }
+
+        .invoice-table {
+          width: 100%;
+          border-collapse: collapse;
+        }
+
+        .invoice-table th {
+          text-align: left;
+          font-size: 0.75rem;
+          color: var(--text-tertiary);
+          text-transform: uppercase;
+          padding: 16px;
+          border-bottom: 1px solid var(--border-color);
+        }
+
+        .invoice-table td {
+          padding: 16px;
+          border-bottom: 1px solid var(--border-color);
+        }
+
+        .item-name { font-weight: 600; font-size: 0.95rem; }
+        .item-meta { font-size: 0.7rem; color: var(--text-tertiary); margin-top: 2px; }
+
+        .qty-wrap {
+          background: var(--bg-tertiary);
+          padding: 6px 12px;
+          border-radius: 6px;
+          font-weight: 600;
+          font-size: 0.9rem;
+        }
+
+        .delete-btn {
+          background: transparent;
+          border: none;
+          color: var(--text-tertiary);
+          cursor: pointer;
+        }
+
+        .delete-btn:hover { color: var(--danger); }
+
+        .invoice-footer {
+          margin-top: auto;
+          display: flex;
+          justify-content: flex-end;
+          padding-top: 32px;
+        }
+
+        .totals-box { width: 300px; }
+        .total-row {
+          display: flex;
+          justify-content: space-between;
+          padding: 8px 0;
+          font-weight: 500;
+          color: var(--text-secondary);
+        }
+
+        .grand-total {
+          margin-top: 16px;
+          padding-top: 16px;
+          border-top: 2px solid var(--border-color);
+          font-size: 1.5rem;
+          font-weight: 800;
+          color: var(--text-primary);
+        }
+
+        .payment-footer {
+          margin-top: 40px;
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 24px;
+        }
+
+        .big-input {
+          width: 100%;
+          background: transparent;
+          border: none;
+          border-bottom: 2px solid var(--border-color);
+          font-size: 2.5rem;
+          font-weight: 800;
+          color: var(--text-primary);
+          outline: none;
+          padding-bottom: 8px;
+        }
+
+        .balance-indicator {
+          display: flex;
+          align-items: center;
+          gap: 16px;
+          background: var(--bg-tertiary);
+          padding: 16px 24px;
+        }
+
+        .indicator-text .label { display: block; font-size: 0.7rem; text-transform: uppercase; }
+        .indicator-text .value { font-size: 1.5rem; font-weight: 800; }
+
+        .checkout-btn {
+          width: 100%;
+          background: var(--success);
+          color: white;
+          padding: 24px;
+          border-radius: var(--border-radius-lg);
+          border: none;
+          font-size: 1.15rem;
+          font-weight: 700;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          gap: 12px;
+          transition: var(--transition);
+        }
+
+        .checkout-btn:hover { transform: translateY(-2px); filter: brightness(1.1); }
+
+        .empty-state {
+          text-align: center;
+          padding: 100px 0 !important;
+          color: var(--text-tertiary);
+        }
+
+        .t-center { text-align: center; }
+        .t-right { text-align: right; }
+        .text-success { color: var(--success); }
+        .text-danger { color: var(--danger); }
+        .font-bold { font-weight: 700; }
+        .no-print { display: block; }
+        .print-only { display: none; }
+
+        @media print {
+          .no-print { display: none !important; }
+          .print-only { display: block !important; }
+          .invoice-card { box-shadow: none !important; border: none !important; padding: 0 !important; width: 100% !important; }
+          .invoice-table th, .invoice-table td { padding: 8px !important; border-bottom: 1px solid #000 !important; }
+          .grand-total { border-top: 2px solid #000 !important; }
+        }
+      `}</style>
     </div>
   );
 }
