@@ -8,38 +8,16 @@ import './index.css'
 function App() {
   const [activePage, setActivePage] = useState('billing')
   const [invoiceItems, setInvoiceItems] = useState([])
-  const [darkMode, setDarkMode] = useState(() => {
-    const saved = localStorage.getItem('theme')
-    return saved ? saved === 'dark' : true
-  })
-
-  useEffect(() => {
-    localStorage.setItem('theme', darkMode ? 'dark' : 'light')
-    if (darkMode) {
-      document.body.classList.remove('light-theme')
-    } else {
-      document.body.classList.add('light-theme')
-    }
-  }, [darkMode])
-
-  const toggleTheme = () => setDarkMode(!darkMode)
 
   return (
-    <div className="app-container">
-      <Sidebar 
-        activePage={activePage} 
-        setActivePage={setActivePage} 
-        darkMode={darkMode} 
-        toggleTheme={toggleTheme} 
-      />
-      <main className="content-area">
-        <div className="fade-in">
-          {activePage === 'billing' && (
-            <Billing invoiceItems={invoiceItems} setInvoiceItems={setInvoiceItems} />
-          )}
-          {activePage === 'master' && <Master />}
-          {activePage === 'history' && <History />}
-        </div>
+    <div style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
+      <Sidebar activePage={activePage} setActivePage={setActivePage} />
+      <main style={{ flex: 1, padding: '20px', overflowY: 'auto', background: '#f5f5f5', color: '#333' }}>
+        {activePage === 'billing' && (
+          <Billing invoiceItems={invoiceItems} setInvoiceItems={setInvoiceItems} />
+        )}
+        {activePage === 'master' && <Master />}
+        {activePage === 'history' && <History />}
       </main>
     </div>
   )
