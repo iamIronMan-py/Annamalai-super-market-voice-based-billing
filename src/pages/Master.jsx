@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { db } from '../services/db';
 import * as XLSX from 'xlsx';
+import Fuse from 'fuse.js';
+import { normalizeQuery, fuzzyMatch, parseInput } from '../utils/parser';
 
 // Brand & Item Mappings for Auto-Tamil Transformation
 const BRAND_MAP = {
